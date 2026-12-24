@@ -1,5 +1,5 @@
 # UI/UX DESIGN PLAN: MessMate
-Version 1.0 · 23 December 2026 · Based on PDR 1.1 and TDR 1.0
+Version 1.2 · 24 December 2026 · Based on PDR 1.3 and TDR 1.2 (all mess/PG operations in the mobile app; minimal web app strictly for Platform Admin, public read-only discovery, owner subscription checkout & legal pages)
 
 ## 1. Design Principles
 1. **Today first.** Owners see headcount, dues and open complaints without scrolling or searching.
@@ -16,9 +16,9 @@ Version 1.0 · 23 December 2026 · Based on PDR 1.1 and TDR 1.0
 | Member (app) | Bottom tabs: Home · Meals · Bills · Help · Profile |
 | Seeker (app) | Search bar with list/map switch, then property detail |
 | Platform Admin (web) | Left sidebar, data tables, detail drawer |
-| Public (web) | Top navigation, listing cards |
+| Public Discovery & Billing (web) | Top navigation, read-only listing cards, pricing & owner subscription checkout only (no mess/PG work on web) |
 
-A role switcher sits at the top of Home for people with more than one role or property.
+A role switcher sits at the top of Home in the mobile app for people with more than one role or property. All mess and PG operational screens exist **only** in the mobile app.
 
 ## 3. Information Architecture (Sitemap)
 ### 3.1 Public / Shared
@@ -27,7 +27,7 @@ A role switcher sits at the top of Home for people with more than one role or pr
 - Role choice: run a business, join one, or find one
 - Find Near Me → property detail → reviews → contact owner
 - Profile, notification settings, privacy and consents, delete account
-- Web: listings, pricing, privacy, terms
+- Web (platform-only — NO mess/PG ops): public read-only listings, pricing & owner subscription checkout, privacy, terms, account deletion URL
 
 ### 3.2 Admin
 - Dashboard
@@ -95,7 +95,7 @@ Staff see only what their permissions allow.
 Upload photos or CSV → progress → review rows with the photo beside the fields → fix highlighted errors → owner approves → members confirm opening balances.
 
 ### 4.6 Owner Subscription
-The app shows plan and status only, with no buy button or purchase link. Purchase happens on the website. A suspended account shows a read-only banner and keeps export available; its wording on iOS must be checked against store rules.
+The mobile app shows plan and status only, with no buy button or purchase link. Purchase happens on the MessMate subscription web page (`W04–W06`). A suspended account shows a read-only banner and keeps export available; its wording on iOS must be checked against store rules.
 
 ## 5. Screen Inventory
 **Shared (app):** S01 Language · S02 Phone · S03 OTP · S04 Password sign-in · S05 Name and consent · S06 Role choice · S07 Profile · S08 Notification settings · S09 Privacy and consents · S10 Delete account · S11 Role switcher
@@ -104,11 +104,11 @@ The app shows plan and status only, with no buy button or purchase link. Purchas
 
 **Member:** M01 Home · M02 Meal calendar · M03 Extra order · M04 Bills · M05 Invoice detail · M06 Pay · M07 Payment status · M08 Ledger · M09 Dispute · M10 Tickets · M11 New ticket · M12 Ticket thread · M13 My stay · M14 Give notice · M15 Documents · M16 Join by invite · M17 Leave · M18 Write review · M19 Refer and rewards · M20 Spin · M21 Notices
 
-**Owner and staff:** O01 Setup wizard · O02 Home · O03 Kitchen · O04 Delivery · O05 Menu editor · O06 Meal plans · O07 Cutoffs and closures · O08 Members · O09 Member detail · O10 Invite · O11 Join requests · O12 Rooms and beds · O13 Add room or bed · O14 Check-in · O15 Check-out · O16 Utility bill · O17 Billing run · O18 Invoices · O19 Invoice review and adjustment · O20 Record cash · O21 Confirm payments · O22 Expenses · O23 Reports and export · O24 Tickets · O25 Ticket thread · O26 Notices · O27 Business and properties · O28 Staff permissions · O29 Listing editor · O30 Leads · O31 Review replies · O32 Import upload · O33 Import review · O34 Subscription status · O35 Referrals
+**Owner and staff (mobile app ONLY):** O01 Setup wizard · O02 Home · O03 Kitchen · O04 Delivery · O05 Menu editor · O06 Meal plans · O07 Cutoffs and closures · O08 Members · O09 Member detail · O10 Invite · O11 Join requests · O12 Rooms and beds · O13 Add room or bed · O14 Check-in · O15 Check-out · O16 Utility bill · O17 Billing run · O18 Invoices · O19 Invoice review and adjustment · O20 Record cash · O21 Confirm payments · O22 Expenses · O23 Reports and export · O24 Tickets · O25 Ticket thread · O26 Notices · O27 Business and properties · O28 Staff permissions · O29 Listing editor · O30 Leads · O31 Review replies · O32 Import upload · O33 Import review · O34 Subscription status · O35 Referrals
 
 **Admin (web):** A01 Sign-in · A02 Dashboard · A03 Businesses · A04 Business detail · A05 Referrals · A06 Reviews · A07 Ads · A08 Plans · A09 Tickets · A10 Audit log
 
-**Public and owner web:** W01 Home · W02 Listings · W03 Property · W04 Pricing · W05 Owner sign-in · W06 Subscription checkout · W07 Privacy · W08 Terms
+**Public discovery, billing & legal (web — NO mess/PG operational screens):** W01 Home · W02 Listings (read-only) · W03 Property (read-only) · W04 Pricing · W05 Owner sign-in (billing only) · W06 Subscription checkout · W07 Privacy · W08 Terms & Account deletion URL
 
 ## 6. Status Badge Convention
 Every badge has text and an icon, never colour alone.
@@ -123,7 +123,7 @@ Every badge has text and an icon, never colour alone.
 | Grey | Finished or inactive | draft, closed, void, reversed, left, cancelled, occupied, removed, expired, skipped |
 
 ## 7. Style Guide Basics
-The TDR uses React Native, so Bootstrap does not apply. These tokens are proposed and shared by app and web.
+The TDR uses React Native (mess/PG app) and Next.js (platform web only), so Bootstrap does not apply. These tokens live in `packages/shared` and are shared by app and web.
 
 | Token | Light | Dark |
 |---|---|---|
@@ -149,5 +149,5 @@ The TDR uses React Native, so Bootstrap does not apply. These tokens are propose
 - Touch targets at least 48 × 48; text scales to 200% without losing actions.
 - TalkBack and VoiceOver labels on icons, badges and charts.
 - Errors appear beside the field with a fix.
-- **Phones (under 600):** one column, bottom tabs. **Tablets (600–1023):** list and detail side by side. **Web (1024+):** 12-column grid, sidebar; tables scroll inside their own container.
+- **Phones (under 600):** one column, bottom tabs. **Tablets (600–1023):** list and detail side by side. **Web (1024+, admin/discovery/billing only):** 12-column grid, sidebar for Admin; tables scroll inside their own container.
 - Every list has loading, empty, error and offline states.

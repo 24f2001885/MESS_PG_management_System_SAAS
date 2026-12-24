@@ -1,5 +1,5 @@
 # MASTER PROJECT BLUEPRINT: MessMate
-Docker + Git Milestone Workflow · Version 1.0 · 23 December 2026
+Docker + Git Milestone Workflow · Version 1.2 · 24 December 2026 · Mobile app for all mess/PG operations; minimal web app only for Admin, Discovery, Owner Subscriptions & Legal pages
 
 ## 1. Unified Directory Structure
 pnpm monorepo. Tests sit under each app's `tests/`.
@@ -23,18 +23,18 @@ messmate/
 │   │   │       ├── messaging/  imports/  subscriptions/  referrals/
 │   │   │       └── admin/  webhooks/  jobs/
 │   │   ├── prisma/               # schema.prisma, migrations/, seed.ts
-│   │   └── tests/                # unit/, integration/
+│   │   └── tests/                # unit/, integration/, hurl/
 │   ├── worker/
 │   │   ├── src/                  # main.ts, processors/, schedules/
 │   │   └── tests/
-│   ├── web/
+│   ├── web/                      # STRICTLY platform-only (NO mess/PG operational screens)
 │   │   ├── src/
-│   │   │   ├── app/              # (public)/, (owner)/, admin/
+│   │   │   ├── app/              # (public)/ listings+legal, pricing+billing/, admin/
 │   │   │   ├── components/
 │   │   │   └── lib/
 │   │   ├── public/
 │   │   └── tests/e2e/            # Playwright
-│   └── mobile/
+│   └── mobile/                   # ALL mess & PG operations + in-app discovery
 │       ├── app/                  # (auth)/, (owner)/, (staff)/, (member)/, (seeker)/
 │       ├── src/                  # components/, features/, api/, store/, offline/, i18n/, theme/
 │       ├── assets/
@@ -46,12 +46,13 @@ messmate/
 │   ├── docker/                   # api.Dockerfile, web.Dockerfile, test.Dockerfile
 │   ├── aws/                      # infrastructure definitions
 │   └── load/                     # k6 scripts
-├── scripts/                      # P0.sh … P6.sh, run-tests.sh
-├── docs/                         # PDR, TDR, design plan, blueprint, TESTING_GUIDE.md, runbook.md
+├── scripts/                      # P0.sh … P6.sh (interactive menu: slices, test, submit, integrate, status)
+├── plandoc/                      # PDR, TDR, design plan, blueprint, workflow, tech stack
 ├── docker-compose.yml
 ├── docker-compose.test.yml
 ├── .env.example
-├── .gitignore  .dockerignore  .editorconfig  .prettierrc  eslint.config.mjs
+├── .gitignore  .gitattributes  .editorconfig  .prettierrc  eslint.config.mjs  .pre-commit-config.yaml
+├── Makefile
 ├── package.json
 ├── pnpm-workspace.yaml
 ├── pnpm-lock.yaml
@@ -62,8 +63,8 @@ messmate/
 ## 2. Git + Docker Workflow
 **Branches**
 - `main` is always releasable and protected.
-- One branch per phase from the latest `main`: `phase/p0-foundation`, `phase/p1-identity`, and so on.
-- Optional short branches: `feature/p2-meal-skips`, merged into the phase branch. Urgent fixes: `hotfix/<name>` from `main`.
+- Each phase uses developer slice branches from `origin/main` (e.g., `p0_abhishek`, `p0_harshlata`) merged into a phase integration branch (`p0`, `p1`, … `p6`), then reviewed and merged to `main` via PR.
+- Optional short branches: `feat/<name>`, merged into the developer slice branch. Urgent fixes: `hotfix/<name>` from `main`.
 
 **Offline Docker testing**
 - Images and packages are downloaded while building (network allowed).
@@ -88,10 +89,10 @@ P0–P6 follow PDR milestones M0–M6. Week numbers are for 2–3 developers.
 
 ### P0: Foundation and validation (weeks 1–2)
 **Goal:** the empty system runs and tests in Docker; key assumptions are checked.
-- Monorepo, linting, Compose files, CI, health endpoint, design tokens, app and web shells.
+- Monorepo, linting, Compose files, CI, health endpoint, shared design tokens, locales, mobile app shell, and minimal platform web shell (Admin/Discovery/Pricing only — no mess/PG work).
 - Outside code: owner interviews, store accounts, Razorpay Route enquiry, WhatsApp and SMS (DLT) registration.
 
-Commits: `chore(repo): set up monorepo` · `chore(docker): add dev and test compose` · `ci: add checks` · `feat(theme): add tokens and app shells`
+Commits: `chore(repo): set up monorepo` · `chore(docker): add dev and test compose` · `ci: add checks` · `feat(theme): add tokens, mobile and platform web shells`
 
 ### P1: Identity, business and members (weeks 3–5)
 **Goal:** an owner signs up, adds a property and brings in members.
@@ -126,7 +127,7 @@ Commits: `feat(stays): …` · `feat(billing): add rent and utility lines` · `f
 
 ### P5: Automation, subscriptions and pilot (weeks 18–21)
 **Goal:** 5–10 owners use it for real.
-- WhatsApp bot and quotas, photo OCR import, platform plans, trial, web checkout, suspension rules, Hindi review.
+- WhatsApp bot and quotas, photo OCR import, platform plans, trial, web subscription checkout (no mess/PG work on web), suspension rules, Hindi review.
 - TestFlight and Play testing; collect feedback.
 - Screens: O34, A08, W04–W06.
 
@@ -134,7 +135,7 @@ Commits: `feat(whatsapp): …` · `feat(imports): add photo ocr` · `feat(subscr
 
 ### P6: Growth and public release (weeks 22–26)
 **Goal:** store approval and public launch in the pilot city.
-- Listings, search, leads, reviews, referrals, spin, ads, public web pages.
+- Discovery listings (mobile + read-only web SSR), search, leads, reviews, referrals, spin, ads, legal web pages.
 - Load test, security review, backup restore drill, privacy and store declarations.
 - Screens: F01–F06, M18–M20, O29–O31, O35, A05–A07, W01–W03, W07–W08.
 

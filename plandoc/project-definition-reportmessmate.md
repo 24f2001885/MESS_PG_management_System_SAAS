@@ -1,6 +1,6 @@
 # PROJECT DEFINITION REPORT: MessMate (working name)
 **Community-based SaaS for Mess, PG, and Mess-cum-PG operators**
-Version 1.1 · 23 December 2026 · Prices, limits and timelines marked *(proposed)* are assumptions to test.
+Version 1.3 · 24 December 2026 · Mobile app for all mess/PG operations; minimal Next.js web app strictly for Platform Admin, public read-only discovery, owner subscription checkout & legal pages. Prices, limits and timelines marked *(proposed)* are assumptions to test.
 
 ## 1. Executive Summary
 MessMate lets an owner run a mess, a PG, or both from one account, replacing paper registers and scattered WhatsApp chats. It handles members, meal attendance, beds, billing, collections, complaints and earnings. Residents and diners (called **members**) can see menus, skip meals, pay, raise tickets, rate, and find places near them. Every action works in the app and, for common tasks, over WhatsApp.
@@ -35,10 +35,11 @@ Revenue: owner subscriptions first, ads and partner offers second.
 - Location-based listing and search
 - Assisted paper-data migration
 - Subscription, trial, referrals
-- Android and iOS apps, plus web for admin, owner billing and public listings
+- Android and iOS apps for **all** mess and PG operations; minimal web app **only** for Platform Admin, public read-only discovery listings, owner subscription checkout, and legal pages
 - Hindi and English at launch, built to add more Indian languages
 
 ### Out-of-Scope
+- Any mess or PG operational work on the web (no web owner dashboard, staff kitchen/delivery, or member portal — all mess/PG work is mobile-app only)
 - Holding members' money in a MessMate wallet
 - Food delivery fleet or live rider tracking
 - Lending, rent credit, or brokerage on rent
@@ -136,7 +137,7 @@ Parents of members under 18 give consent and may receive bills.
 Collections, dues, expenses, net earnings, occupancy, meals served and skipped, members joined and left, ticket resolution time. Excel and PDF export.
 
 ### 5.13 Platform Subscription, Trial and Suspension (owner → MessMate)
-15-day ad-free trial, then the plans below. Paid plans are bought on the MessMate website (see 9.2):
+15-day ad-free trial, then the plans below. Paid plans are bought on the MessMate subscription web page (see 9.2):
 
 | Plan *(proposed)* | Active members | Price/month | Ads | WhatsApp messages included |
 |---|---|---|---|---|
@@ -189,7 +190,7 @@ In-app tickets to MessMate, a WhatsApp help number and callback requests. Billin
 - **Weak network:** cooking and delivery views cached offline.
 
 ## 7. System Architecture (Overview)
-Android and iOS apps and a web portal share one API. The backend is a **modular monolith** with background workers, which a small team can run and which scales by adding instances. Modules (messaging, discovery, billing) can be split out when load requires it.
+Android and iOS apps (for all mess/PG work), the WhatsApp assistant, and a minimal web app (Platform Admin, public discovery listings, owner subscription checkout & legal pages only) share one API. The backend is a **modular monolith** with background workers, which a small team can run and which scales by adding instances. Modules (messaging, discovery, billing) can be split out when load requires it.
 
 - Primary region AWS Mumbai (ap-south-1); encrypted backups copied to Hyderabad (ap-south-2) for disaster recovery.
 - Stateless API behind a load balancer with auto-scaling; database read replica when needed.
@@ -212,7 +213,7 @@ Android and iOS apps and a web portal share one API. The backend is a **modular 
 |---|---|
 | Android + iOS | React Native with Expo (TypeScript), Expo Router |
 | App data and offline | TanStack Query, SQLite cache |
-| Web (admin, owner billing, listings) | Next.js |
+| Web (admin, discovery, owner billing ONLY) | Next.js (no mess/PG operational screens) |
 | Backend | NestJS (TypeScript), REST |
 | Database | PostgreSQL + PostGIS; Redis + BullMQ |
 | Files and OCR | Amazon S3; Google Cloud Vision plus human review |
@@ -221,14 +222,14 @@ Android and iOS apps and a web portal share one API. The backend is a **modular 
 | Maps | Google Maps Platform |
 | Release and monitoring | EAS Build and Update, GitHub Actions, Docker, AWS ECS and RDS, Sentry |
 
-**Why React Native:** one codebase for both phones, and one language (TypeScript) across app, web and backend, which suits a small team. Flutter is a sound alternative if your developers already know Dart. Two separate native apps would roughly duplicate the app work.
+**Why React Native:** one codebase for both phones, and one language (TypeScript) across mobile app, platform web and backend, which suits a small team. Flutter is a sound alternative if your developers already know Dart. Two separate native apps would roughly duplicate the app work.
 
 ### 9.2 App store rules that shape the design
-- Mess fees and rent pay for real-world services, so members can pay by UPI rather than in-app purchase.
-- Owner subscriptions are digital. **Plan:** sell them on the website; the apps only let owners sign in and use what they bought, with no buy button or link prompting purchase.
-- **iOS risk:** Apple's exemption for companion apps lists specific service types, and reviewers have read it narrowly. Keep Apple in-app purchase as a fallback and budget its commission.
+- Mess fees and rent pay for real-world services, so members can pay by UPI or cash rather than in-app purchase.
+- Owner subscriptions are digital. **Plan:** sell them on the MessMate subscription web page; the mobile apps only let owners sign in and use what they bought, with no buy button or link prompting purchase.
+- **iOS risk:** Apple's exemption for companion apps lists specific service types, and reviewers have read it narrowly. Keep Apple In-App Purchase as a fallback and budget its commission.
 - Google Play offers alternative billing in India at 4 points below its normal service fee, so selling inside the app still carries a fee.
-- Both apps need in-app account deletion, a privacy policy, data-safety declarations and a demo login for reviewers. Ask for location and camera only when used; iOS ad tracking needs permission.
+- Both apps need in-app account deletion, a privacy policy URL (hosted on the minimal web app), data-safety declarations and a demo login for reviewers. Ask for location and camera only when used; iOS ad tracking needs permission.
 - Publish from an organisation account on both stores.
 
 ### 9.3 Cost note
@@ -240,11 +241,11 @@ Assumes 2–3 developers; about 26 weeks to the first public release.
 | Phase | Weeks | Goal | Delivers |
 |---|---|---|---|
 | M0 | 1–2 | Validate | Owner and member interviews, pricing test, designs, store accounts |
-| M1 | 3–5 | Foundation | Auth, roles, app shell on both platforms, admin web, CSV import |
+| M1 | 3–5 | Foundation | Auth, roles, app shell on both platforms, admin web shell, CSV import |
 | M2 | 6–9 | Mess core | Menu, skips, headcount, delivery, push, tickets |
 | M3 | 10–13 | Money | Invoices, UPI, cash, reminders, ledger, reports |
 | M4 | 14–17 | PG core | Beds, check-in/out, deposit, utilities, combined bill |
-| M5 | 18–21 | Pilot | WhatsApp, photo import, web subscriptions; TestFlight and Play testing with 5–10 owners |
+| M5 | 18–21 | Pilot | WhatsApp, photo import, web subscription checkout; TestFlight and Play testing with 5–10 owners |
 | M6 | 22–26 | Public release | Discovery, reviews, referrals, ads, load test, store review |
 
 **All-India rollout** (the apps are downloadable nationally; sales and support expand in stages):
@@ -278,7 +279,7 @@ Assumes 2–3 developers; about 26 weeks to the first public release.
 | ID and location data leaks | Minimal collection, encryption, restricted access |
 | Safety of residents in public listings | Never show residents or room occupancy by person |
 | Payment or regulatory issues | Licensed aggregator; legal and CA review of payments, GST, rewards, KYC; owners confirm food registration (FSSAI) |
-| App store rejects the billing flow | Web-only sales, no purchase prompts, in-app purchase fallback, submit early |
+| App store rejects the billing flow | Web-only owner subscription checkout (no purchase prompts in app), Apple IAP fallback, submit early |
 | Empty listings in new cities | Open a city only after onboarding a cluster of owners |
 | Local rules differ by state | Per-state checklist for tenant verification and registrations |
 | Ads annoy users or pay little | Treat as minor revenue; limit placement |
@@ -334,6 +335,10 @@ Assumes 2–3 developers; about 26 weeks to the first public release.
 **From the founder's notes:** owner onboarding and old data; cooking count; delivery; month-end automatic bills and reminders; cash collection; tickets; earnings and join/leave records; menu, extra box, skip; join/leave notifications; ratings; app and WhatsApp; multiple messes; location search; PG extension; paper-data transfer; referrals, spin, cashback; ads; 15-day trial; ₹199 minimum and slabs; warning and suspension; coupon idea.
 
 **Added in version 1.1:** Android and iOS apps, stack selection, all-India rollout.
+
+**Updated in version 1.2 (24 Dec 2026):** Temporarily evaluated app-only architecture.
+
+**Updated in version 1.3 (24 Dec 2026):** Final split — **all mess and PG operations live exclusively in the mobile app** (no web owner/staff/member workspace). A minimal Next.js web app (`apps/web`) handles **only** the Platform Admin Control Panel, public read-only discovery listings, owner subscription checkout (web-only billing per 9.2), and legal pages.
 
 **Added in this report:** meal cutoffs and holiday credit; bed, deposit, notice and check-out flow; verification and consent; staff role; no pooled funds; dispute handling; verified reviews; free Lite limit; message quotas; data protection on suspension; referral safeguards; reports; performance, risks, milestones and metrics.
 

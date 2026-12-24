@@ -1,8 +1,8 @@
 # TECHNICAL DESIGN REPORT: MessMate
-Version 1.0 · 23 December 2026 · Based on PDR 1.1. Items marked *(default)* are design choices the PDR did not fix.
+Version 1.2 · 24 December 2026 · Based on PDR 1.3 (mobile app for all mess/PG operations; minimal Next.js web strictly for Platform Admin, public read-only discovery, owner subscription checkout & legal pages). Items marked *(default)* are design choices the PDR did not fix.
 
 ## 1. Introduction & Conventions
-**Runtime:** Node.js 24 LTS, TypeScript 5 (`strict`), NestJS (API and worker), Next.js (web), React Native with Expo (apps), PostgreSQL 17 + PostGIS, Valkey 8 (BullMQ queues, a Redis-compatible store). Exact versions are pinned in the lockfile at M1.
+**Runtime:** Node.js 24 LTS, TypeScript 5 (`strict`), NestJS (API and worker), Next.js (platform web: admin, public discovery, owner subscription checkout & legal pages only — zero mess/PG ops), React Native with Expo (Android and iOS app for all mess/PG work), PostgreSQL 17 + PostGIS, Valkey 8 (BullMQ queues, a Redis-compatible store). Exact versions are pinned in the lockfile at P0/M1.
 
 **Naming**
 - Variables and functions: `snake_case`. This differs from the usual TypeScript style and is deliberate, to match the database. Framework and library names (`useState`, `onModuleInit`) keep their own form.
@@ -20,8 +20,8 @@ Version 1.0 · 23 December 2026 · Based on PDR 1.1. Items marked *(default)* ar
 ## 2. System Architecture
 ```mermaid
 flowchart LR
-  A[Android and iOS app] --> L[Load balancer]
-  W[Next.js web] --> L
+  A[Android and iOS app - Mess/PG ops] --> L[Load balancer]
+  W[Next.js web - Admin/Discovery/Plans] --> L
   L --> API[NestJS API]
   API --> DB[(PostgreSQL + PostGIS)]
   API --> Q[(Valkey queues)]
@@ -32,7 +32,7 @@ flowchart LR
   R[Razorpay and WhatsApp webhooks] --> L
 ```
 
-**Repository (monorepo, pnpm)** *(default)*: `apps/api`, `apps/worker`, `apps/web`, `apps/mobile`, `packages/shared` (types, validation schemas), `infra`.
+**Repository (monorepo, pnpm)** *(default)*: `apps/api`, `apps/worker`, `apps/web` (Admin, public discovery, owner subscription checkout & legal pages only — no mess/PG ops), `apps/mobile` (all mess/PG operations + in-app discovery), `packages/shared` (types, validation schemas, money helpers, design tokens, locales), `infra`.
 
 **API modules:** auth, businesses, members, meals, stays, billing, payments, tickets, reviews, messaging, discovery, imports, subscriptions, referrals, admin.
 
@@ -374,6 +374,7 @@ All tables below carry `business_id (UUID, FK → businesses.id)`.
   - `business_id` (UUID, Unique, FK → businesses.id)
   - `plan_id` (UUID, FK → platform_plans.id)
   - `status` (TEXT: trial, active, overdue, warned, suspended, cancelled)
+  - `billing_channel` (TEXT, Default 'web': web, apple_iap_fallback, manual)
   - `trial_ends_at` (TIMESTAMPTZ, Null)
   - `due_on` (DATE, Null)
   - `provider_subscription_id` (VARCHAR(100), Null)
@@ -543,8 +544,8 @@ Base `/api/v1`. `B` = `/businesses/{business_id}`. Success: `{ "data": …, "met
 - **OTP:** 6 digits, HMAC-SHA-256 hashed, 5-minute expiry, 5 attempts; 3 sends per phone per 15 minutes, plus IP limits.
 - **Passwords:** Argon2id (19 MiB, 2 iterations, parallelism 1), minimum 10 characters.
 - **Tokens:** access JWT (EdDSA, 15 minutes); opaque refresh token (30 days), rotated on use. Reuse of an old token revokes the whole family.
-- **Storage:** apps use Expo SecureStore. Web uses `HttpOnly`, `Secure`, `SameSite=Lax` cookies.
-- **CSRF:** for cookie requests, check `Origin` and a signed double-submit token in `X-CSRF-Token`. Bearer-token requests do not need it.
+- **Storage:** mobile app uses Expo SecureStore. Web (Admin & owner subscription checkout only) uses `HttpOnly`, `Secure`, `SameSite=Lax` cookies.
+- **CSRF:** for web cookie requests, check `Origin` and a signed double-submit token in `X-CSRF-Token`. Bearer-token requests from the mobile app do not need it.
 - **RBAC:** `AuthGuard` → `MembershipGuard` (loads the role for this business) → `@require_permission('billing:write')`. Permissions: `menu:write`, `kitchen:read`, `delivery:write`, `members:write`, `payments:record`, `billing:write`, `reports:read`. Owners have all; staff get only those granted and can never get `billing:write` or `reports:read`; members see only their own records. Database RLS is the second layer.
 - **Suspended subscription:** a guard rejects owner writes with `SUBSCRIPTION_SUSPENDED`, except paying the subscription and exporting data. Member reads, tickets and receipts stay available.
 - **WhatsApp:** verify the signature; identify by sender number; require a confirm button for payment or leave actions.
@@ -553,13 +554,15 @@ Base `/api/v1`. `B` = `/businesses/{business_id}`. Success: `{ "data": …, "met
 - **General:** TLS 1.2+, schema validation on all input, parameterised queries, strict CORS, secrets in AWS Secrets Manager.
 
 ## 7. Frontend Technical Design
-**Mobile:** Expo Router with route groups `(auth)`, `(owner)`, `(staff)`, `(member)`; a role switcher for people with several memberships.
+**Mobile (all mess & PG operations):** Expo Router with route groups `(auth)`, `(owner)`, `(staff)`, `(member)` and `(seeker)`; a role switcher for people with several memberships. No owner subscription purchase buttons or checkout links inside the mobile app (per PDR 9.2).
 - Server data: TanStack Query. Local UI state: Zustand *(default)*. Forms: React Hook Form with Zod schemas from `packages/shared`.
 - Offline: cache kitchen counts, delivery list, menu and bills in SQLite with a "last updated" time. Only delivery ticks queue offline; skips and payments need a connection, so no one believes a late skip was accepted.
 - i18n: i18next with `en` and `hi`.
 - Push deep links open the related bill, ticket or menu.
 
-**Web:** Next.js App Router with React components (no separate templating engine): server-rendered public listings, client dashboards for admin and owner billing.
+**Web (strictly platform-only — NO mess or PG operational work):** Next.js App Router with React components:
+- Server-rendered public read-only discovery listings (`/`, `/listings`, `/properties/[id]`) + legal pages (`/privacy`, `/terms`, `/delete-account`).
+- Client dashboards **only** for Platform Admin (`/admin/*`) and Owner Subscription Plans & Checkout (`/pricing`, `/billing/checkout`). No menu, attendance, delivery, room/bed, member, ledger or ticket management screens exist on web.
 
 **UX rules:** owner home shows headcount, dues and open tickets; large touch targets; every list has loading, empty and error states.
 
@@ -581,7 +584,7 @@ Base `/api/v1`. `B` = `/businesses/{business_id}`. Success: `{ "data": …, "met
 - **OCR:** Google Vision text detection; results always pass human review and owner approval.
 
 ## 9. Infrastructure & DevOps
-**Local:** `docker compose` runs postgres (PostGIS image), valkey, api, worker, web, with fake providers. Mobile runs on the host with Expo.
+**Local:** `docker compose` runs postgres (PostGIS image), valkey, api, worker and web, with fake providers. Mobile runs on the host with Expo.
 
 **AWS (ap-south-1):** ALB, ECS Fargate (2+ API tasks, 1+ worker), RDS PostgreSQL Multi-AZ with point-in-time recovery, ElastiCache for Valkey, S3, CloudFront, WAF. Encrypted backups copy to ap-south-2. Targets *(default)*: restore point ≤ 15 minutes within region, ≤ 24 hours for regional loss; recovery time ≤ 4 hours.
 
@@ -597,7 +600,7 @@ Migrations are backward compatible (add, backfill, then remove), because older a
 Tests run in Docker with no external network; providers are faked.
 - **Unit (Jest):** billing, pro-rata, utility split, cutoffs, subscription states. Property test: shares and ledger totals always balance.
 - **Integration (Jest + Supertest, real Postgres and Valkey):** endpoints, permissions, tenant isolation, webhook replay, concurrent payments.
-- **E2E:** Playwright for web and API journeys. Mobile flows use Maestro on an emulator; this runs outside the core Docker suite (iOS needs macOS).
+- **E2E:** Playwright for platform web flows (Admin, public discovery, subscription checkout) and Hurl/Supertest for API journeys. Mobile mess/PG flows use Maestro on an emulator; this runs outside the core Docker suite (iOS needs macOS).
 - **Load (k6):** meal cutoff peak and month-start bill run.
 - **Gates:** 90% line coverage on billing; 75% overall *(default)*.
 
@@ -673,7 +676,7 @@ Prisma handles models and migrations; PostGIS columns, RLS and exclusion constra
 
 ## 15. Open Issues & Decisions Pending
 1. Is Razorpay Route available to small, unregistered mess owners? If not, launch with `direct_upi` and cash.
-2. Will Apple accept web-only subscription sales? The in-app purchase fallback needs its own endpoints.
+2. Will Apple accept web-only owner subscription checkout? Keep Apple In-App Purchase fallback endpoints ready if required by review.
 3. Member UPI Autopay is deferred until the gateway setup is confirmed.
 4. One shared WhatsApp number or one per large owner?
 5. Are the skip-credit and 15 + 7 day rules as the founder intends?
