@@ -1,0 +1,80 @@
+{
+  "app_name": "MessMate",
+  "app_tagline": "Multi-tenant SaaS for mess, PG, and mess-cum-PG operators",
+  "mobile_only_notice": "All daily mess and PG operations run in the MessMate Android and iOS app.",
+  "health": {
+    "title": "Service Health",
+    "loading": "Checking API status...",
+    "ok": "All services are healthy",
+    "error": "Unable to reach API service",
+    "database_label": "Database",
+    "cache_label": "Cache",
+    "status_ok": "ok",
+    "status_down": "down",
+    "retry": "Retry",
+    "retry_a11y": "Retry checking API health status"
+  },
+  "language": {
+    "switch_label": "Language",
+    "english": "English",
+    "hindi": "हिन्दी"
+  },
+  "nav": {
+    "home": "Home",
+    "listings": "Listings",
+    "pricing": "Pricing",
+    "admin": "Admin",
+    "privacy": "Privacy & Terms"
+  },
+  "web_home": {
+    "heading": "MessMate Platform Web",
+    "description": "Public discovery, owner subscription billing, platform admin, and legal pages.",
+    "view_listings": "Browse Listings",
+    "view_pricing": "View Owner Plans",
+    "open_admin": "Admin Control Panel",
+    "view_privacy": "Privacy & Terms"
+  },
+  "listings": {
+    "title": "Find a Mess or PG",
+    "description": "Public read-only discovery listings rendered on the server for search engines.",
+    "empty": "Verified listings will appear here soon."
+  },
+  "admin": {
+    "title": "Admin Control Panel",
+    "description": "Platform operations console (Priority #1).",
+    "sidebar": {
+      "businesses": "Businesses",
+      "referrals": "Referrals",
+      "reviews": "Reviews",
+      "ads": "Ads",
+      "plans": "Plans",
+      "tickets": "Tickets",
+      "audit_log": "Audit log"
+    },
+    "placeholder_body": "Select a module from the sidebar once admin APIs are connected."
+  },
+  "pricing": {
+    "title": "Owner Subscription Plans",
+    "subtitle": "Predictable monthly slabs based on active members. Web-only billing.",
+    "trial_note": "Includes a 15-day ad-free free trial. Prices exclude GST.",
+    "columns": {
+      "plan": "Plan",
+      "members": "Active members",
+      "price": "Price / month",
+      "ads": "Ads",
+      "whatsapp": "WhatsApp quota"
+    },
+    "ads_yes": "Yes",
+    "ads_no": "No",
+    "no_web_ops": "Mess and PG dashboards are available only inside the MessMate mobile app."
+  },
+  "privacy": {
+    "title": "Privacy Policy, Terms & Account Deletion",
+    "privacy_heading": "Privacy Policy",
+    "privacy_body": "This placeholder page will publish the final MessMate privacy policy and data consent details.",
+    "terms_heading": "Terms of Service",
+    "terms_body": "This placeholder page will publish the final MessMate terms for owners, staff, members, and seekers.",
+    "deletion_heading": "Account Deletion",
+    "deletion_body": "Users can request account deletion here or from the mobile app settings."
+  }
+}

@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - 'p0*'
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-typecheck:
+    name: Lint & Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check workspace manifest
+        id: check_workspace
+        run: |
+          if [ -f package.json ] && [ -f pnpm-workspace.yaml ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup pnpm
+        if: steps.check_workspace.outputs.ready == 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js 24
+        if: steps.check_workspace.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        if: steps.check_workspace.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Run ESLint
+        if: steps.check_workspace.outputs.ready == 'true'
+        run: pnpm eslint . --max-warnings=0
+
+      - name: Run Prettier check
+        if: steps.check_workspace.outputs.ready == 'true'
+        run: pnpm prettier --check .
+
+      - name: Run TypeScript checks
+        if: steps.check_workspace.outputs.ready == 'true'
+        run: pnpm -r typecheck
+
+  docker-tests:
+    name: Offline Docker Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Docker test compose file
+        id: check_compose
+        run: |
+          if [ -f docker-compose.test.yml ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run isolated offline test suite
+        if: steps.check_compose.outputs.ready == 'true'
+        run: |
+          docker compose -f docker-compose.test.yml build
+          docker compose -f docker-compose.test.yml run --rm tests
+          docker compose -f docker-compose.test.yml down -v
+
+  security:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  infra:
+    name: Infra Lint (hadolint & actionlint)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Lint Dockerfiles with hadolint
+        run: |
+          if [ -d infra/docker ] && find infra/docker -name '*.Dockerfile' | grep -q .; then
+            for dockerfile in infra/docker/*.Dockerfile; do
+              echo "Linting $dockerfile"
+              docker run --rm -i hadolint/hadolint:v2.12.0 < "$dockerfile"
+            done
+          else
+            echo "SKIP: infra/docker Dockerfiles not present yet"
+          fi
+
+      - name: Lint GitHub Actions workflows with actionlint
+        run: |
+          if [ -d .github/workflows ]; then
+            docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.7
+          else
+            echo "SKIP: .github/workflows not present yet"
+          fi
+
+# TODO (main merge): Add Trivy filesystem/image vulnerability scan job and
+# staging deployment job triggered on push to main.
