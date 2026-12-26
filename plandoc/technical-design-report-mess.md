@@ -1,5 +1,5 @@
 # TECHNICAL DESIGN REPORT: MessMate
-Version 1.2 · 24 December 2026 · Based on PDR 1.3 (mobile app for all mess/PG operations; minimal Next.js web strictly for Platform Admin, public read-only discovery, owner subscription checkout & legal pages). Items marked *(default)* are design choices the PDR did not fix.
+Version 1.3 · 26 December 2026 · Based on PDR 1.3 (mobile app for all mess/PG operations; minimal Next.js web strictly for Platform Admin, public read-only discovery, owner subscription checkout & legal pages). v1.3 adds invite acceptance and admin phone-number change endpoints, nullable `memberships.property_id` for pre-property owners, and deferred posting of CSV import opening dues until P3. Items marked *(default)* are design choices the PDR did not fix.
 
 ## 1. Introduction & Conventions
 **Runtime:** Node.js 24 LTS, TypeScript 5 (`strict`), NestJS (API and worker), Next.js (platform web: admin, public discovery, owner subscription checkout & legal pages only — zero mess/PG ops), React Native with Expo (Android and iOS app for all mess/PG work), PostgreSQL 17 + PostGIS, Valkey 8 (BullMQ queues, a Redis-compatible store). Exact versions are pinned in the lockfile at P0/M1.
@@ -91,6 +91,7 @@ A screenshot or an app redirect is never proof of payment.
 | Error found after issue | Add an adjustment, or void an unpaid invoice and regenerate |
 | Duplicate webhook | Unique `provider_event_id`; second delivery does nothing |
 | Partial payment | Invoice becomes `partially_paid` |
+| Opening dues from import | Saved on `import_rows.parsed_data` (`opening_due_paise`) during P1 CSV import and held until P3, when they are posted to `ledger_entries` with `entry_type = 'opening'` |
 
 ## 4. Database Design
 Every table has `id (UUID, Primary Key)`, `created_at (TIMESTAMPTZ, Not Null, Default now())` and `updated_at (TIMESTAMPTZ, Not Null, Default now())`; these are not repeated. "FK" means Foreign Key. Columns are Not Null unless marked Null.
@@ -146,7 +147,7 @@ Every table has `id (UUID, Primary Key)`, `created_at (TIMESTAMPTZ, Not Null, De
   - `location` (GEOGRAPHY(Point,4326), GiST index)
 - `memberships`
   - `business_id` (UUID, FK → businesses.id)
-  - `property_id` (UUID, FK → properties.id)
+  - `property_id` (UUID, Null, FK → properties.id; Null permitted only for `owner` memberships before a property is added)
   - `user_id` (UUID, FK → users.id)
   - `role` (TEXT: owner, staff, member)
   - `permissions` (TEXT[], Default '{}')
@@ -154,7 +155,9 @@ Every table has `id (UUID, Primary Key)`, `created_at (TIMESTAMPTZ, Not Null, De
   - `joined_on` (DATE, Null)
   - `left_on` (DATE, Null)
   - `delivery_address` (TEXT, Null)
-  - Unique (property_id, user_id, role)
+  - Check (`role = 'owner' OR property_id IS NOT NULL`)
+  - Unique (`property_id`, `user_id`, `role`) where `property_id IS NOT NULL`
+  - Unique (`business_id`, `user_id`, `role`) where `property_id IS NULL`
 
 ### Meals
 - `meal_plans`
@@ -292,7 +295,7 @@ All tables below carry `business_id (UUID, FK → businesses.id)`.
   - `amount_paise` (BIGINT)
 - `ledger_entries`
   - `membership_id` (UUID, FK → memberships.id)
-  - `entry_type` (TEXT: opening, charge, payment, reversal)
+  - `entry_type` (TEXT: opening, charge, payment, reversal; `opening` entries are posted in P3 from opening dues saved during import)
   - `amount_paise` (BIGINT; positive means member owes)
   - `invoice_id` (UUID, Null, FK → invoices.id)
   - `payment_id` (UUID, Null, FK → payments.id)
@@ -349,7 +352,7 @@ All tables below carry `business_id (UUID, FK → businesses.id)`.
 - `import_rows`
   - `import_job_id` (UUID, FK → import_jobs.id)
   - `raw_data` (JSONB)
-  - `parsed_data` (JSONB, Null)
+  - `parsed_data` (JSONB, Null; includes `opening_due_paise` as integer paise ≥ 0 when supplied, retained for P3 ledger posting)
   - `status` (TEXT: pending, approved, rejected, imported)
   - `error` (TEXT, Null)
 - `notifications`
@@ -438,10 +441,11 @@ Base `/api/v1`. `B` = `/businesses/{business_id}`. Success: `{ "data": …, "met
 ### Business, members, imports
 | Method and path | Request | Response `data` |
 |---|---|---|
-| POST /businesses | `{name, kind, referral_code?}` | business |
+| POST /businesses | `{name, kind, referral_code?}` | business (also creates active `owner` membership with `property_id = null`) |
 | GET, PATCH B | `{name?, upi_id?}` | business |
 | POST, GET B/properties | `{name, address, city, state, pincode, latitude, longitude}` | property |
 | POST B/invites | `{property_id, phone, full_name, role, permissions?}` | `{membership_id, invite_url}` |
+| POST /invites/{membership_id}/acceptances | `{}` | membership (`active`; caller must match invited `user_id` and `status = 'invited'`) |
 | POST /join-requests | `{property_id}` | membership (pending) |
 | GET B/memberships | query `status, role` | memberships |
 | PATCH B/memberships/{id} | `{status?, permissions?, delivery_address?}` | membership |
@@ -450,7 +454,7 @@ Base `/api/v1`. `B` = `/businesses/{business_id}`. Success: `{ "data": …, "met
 | POST B/import-jobs | `{source, s3_key?}` | import job |
 | GET B/import-jobs/{id} | — | job, rows |
 | PATCH B/import-jobs/{id}/rows/{row_id} | `{parsed_data, status}` | row |
-| POST B/import-jobs/{id}/approvals | `{}` | `{imported_count}` |
+| POST B/import-jobs/{id}/approvals | `{}` | `{imported_count}` (creates memberships now; retains `opening_due_paise` on `import_rows` to post as `opening` ledger entries in P3) |
 
 ### Meals
 | Method and path | Request | Response `data` |
@@ -527,6 +531,7 @@ Base `/api/v1`. `B` = `/businesses/{business_id}`. Success: `{ "data": …, "met
 | POST /rewards/{id}/spins | `{}` | `{prize}` |
 | GET /admin/businesses | query `verification_status` | businesses |
 | PATCH /admin/businesses/{id} | `{verification_status?, suspended?, reason}` | business |
+| PATCH /admin/users/{id}/phone | `{phone, reason}` | user (checks `phone` uniqueness, revokes all active sessions, logs to `audit_logs`) |
 | GET, PATCH /admin/referrals/{id} | `{status, reason}` | referral |
 | PATCH /admin/reviews/{id} | `{status, reason}` | review |
 | GET, POST, PATCH /admin/ads | ad fields | ads |

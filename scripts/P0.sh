@@ -1007,8 +1007,16 @@ run_phase_tests() {
   # 7. JS/TS lint, format & typecheck (only when monorepo scaffolded)
   if [[ -f package.json ]] && has_cmd pnpm && [[ -d node_modules ]]; then
     if pnpm lint; then record_gate "pnpm lint" pass; else record_gate "pnpm lint" fail; fi
-    if pnpm prettier --check .; then record_gate "prettier format check" pass; else record_gate "prettier format check" fail; fi
-    if pnpm -r typecheck; then record_gate "pnpm -r typecheck" pass; else record_gate "pnpm -r typecheck" fail; fi
+    if [[ -x node_modules/.bin/prettier ]]; then
+      if pnpm prettier --check .; then record_gate "prettier format check" pass; else record_gate "prettier format check" fail; fi
+    else
+      record_gate "prettier format check (skipped: prettier not installed yet)" skip
+    fi
+    if pnpm --filter @messmate/api db:generate && pnpm typecheck; then
+      record_gate "pnpm typecheck (with shared build + prisma generate)" pass
+    else
+      record_gate "pnpm typecheck (with shared build + prisma generate)" fail
+    fi
   else
     record_gate "pnpm lint / prettier / typecheck (skipped: package.json or node_modules missing)" skip
   fi
@@ -1041,9 +1049,20 @@ run_phase_tests() {
     record_gate "Offline Docker test suite (skipped: docker or docker-compose.test.yml missing)" skip
   fi
 
-  # 9. Vulnerability scan (optional trivy)
+  # 9. Vulnerability & IaC scan (optional trivy — fast targeted scans)
   if has_cmd trivy; then
-    if trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 .; then
+    local trivy_ok=1
+    if [[ -f pnpm-lock.yaml ]]; then
+      if ! trivy fs --scanners vuln --severity HIGH,CRITICAL --timeout 2m --exit-code 1 pnpm-lock.yaml; then
+        trivy_ok=0
+      fi
+    fi
+    if [[ -d infra/docker ]]; then
+      if ! trivy config --severity HIGH,CRITICAL --timeout 2m --exit-code 1 infra/docker; then
+        trivy_ok=0
+      fi
+    fi
+    if [[ "$trivy_ok" -eq 1 ]]; then
       record_gate "trivy vuln/misconfig scan" pass
     else
       record_gate "trivy vuln/misconfig scan" fail

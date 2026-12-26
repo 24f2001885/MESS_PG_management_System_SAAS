@@ -1,0 +1,46 @@
+services:
+  postgres:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_USER: messmate_test
+      POSTGRES_PASSWORD: messmate_test_only
+      POSTGRES_DB: messmate_test
+    networks:
+      - internal
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U messmate_test -d messmate_test']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  valkey:
+    image: valkey/valkey:8
+    networks:
+      - internal
+    healthcheck:
+      test: ['CMD', 'valkey-cli', 'ping']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  tests:
+    build:
+      context: .
+      dockerfile: infra/docker/test.Dockerfile
+      target: test
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    environment:
+      NODE_ENV: test
+      CONNECT_ON_BOOT: 'false'
+      DATABASE_URL: postgresql://messmate_test:messmate_test_only@postgres:5432/messmate_test
+      VALKEY_URL: redis://valkey:6379
+    networks:
+      - internal
+
+networks:
+  internal:
+    internal: true
