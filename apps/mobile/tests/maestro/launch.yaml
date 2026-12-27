@@ -1,0 +1,8 @@
+appId: com.messmate.app
+---
+- launchApp
+- assertVisible: 'MessMate'
+- extendedWaitUntil:
+    visible:
+      text: '.*(All services are healthy|Unable to reach API service).*'
+    timeout: 10000
