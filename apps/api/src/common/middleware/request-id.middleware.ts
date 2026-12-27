@@ -7,11 +7,7 @@ export interface RequestWithId extends Request {
   request_id?: string;
 }
 
-export function request_id_middleware(
-  req: RequestWithId,
-  res: Response,
-  next: NextFunction,
-): void {
+export function request_id_middleware(req: RequestWithId, res: Response, next: NextFunction): void {
   const inbound = req.headers['x-request-id'];
   const candidate = Array.isArray(inbound) ? inbound[0] : inbound;
   const request_id =

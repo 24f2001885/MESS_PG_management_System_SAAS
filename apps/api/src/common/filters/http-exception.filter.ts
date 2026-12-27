@@ -1,10 +1,4 @@
-import {
-  ArgumentsHost,
-  Catch,
-  ExceptionFilter,
-  HttpException,
-  HttpStatus,
-} from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
 import type { ApiError } from '@messmate/shared/types/health';
 import type { Response } from 'express';
 import type { RequestWithId } from '../middleware/request-id.middleware';

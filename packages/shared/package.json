@@ -4,8 +4,12 @@
   "private": true,
   "typesVersions": {
     "*": {
-      "types/*": ["./dist/types/*.d.ts"],
-      "money/*": ["./dist/money/*.d.ts"]
+      "types/*": [
+        "./dist/types/*.d.ts"
+      ],
+      "money/*": [
+        "./dist/money/*.d.ts"
+      ]
     }
   },
   "exports": {
@@ -17,7 +21,7 @@
       "types": "./dist/money/*.d.ts",
       "default": "./dist/money/*.js"
     },
-    "./design-tokens/*": "./src/design-tokens/*",
+    "./design-tokens/*": "./src/design-tokens/*.ts",
     "./locales/*": "./src/locales/*"
   },
   "scripts": {

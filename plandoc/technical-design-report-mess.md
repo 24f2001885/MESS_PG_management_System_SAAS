@@ -1,16 +1,20 @@
 # TECHNICAL DESIGN REPORT: MessMate
-Version 1.3 · 26 December 2026 · Based on PDR 1.3 (mobile app for all mess/PG operations; minimal Next.js web strictly for Platform Admin, public read-only discovery, owner subscription checkout & legal pages). v1.3 adds invite acceptance and admin phone-number change endpoints, nullable `memberships.property_id` for pre-property owners, and deferred posting of CSV import opening dues until P3. Items marked *(default)* are design choices the PDR did not fix.
+
+Version 1.3 · 26 December 2026 · Based on PDR 1.3 (mobile app for all mess/PG operations; minimal Next.js web strictly for Platform Admin, public read-only discovery, owner subscription checkout & legal pages). v1.3 adds invite acceptance and admin phone-number change endpoints, nullable `memberships.property_id` for pre-property owners, and deferred posting of CSV import opening dues until P3. Items marked _(default)_ are design choices the PDR did not fix.
 
 ## 1. Introduction & Conventions
+
 **Runtime:** Node.js 24 LTS, TypeScript 5 (`strict`), NestJS (API and worker), Next.js (platform web: admin, public discovery, owner subscription checkout & legal pages only — zero mess/PG ops), React Native with Expo (Android and iOS app for all mess/PG work), PostgreSQL 17 + PostGIS, Valkey 8 (BullMQ queues, a Redis-compatible store). Exact versions are pinned in the lockfile at P0/M1.
 
 **Naming**
+
 - Variables and functions: `snake_case`. This differs from the usual TypeScript style and is deliberate, to match the database. Framework and library names (`useState`, `onModuleInit`) keep their own form.
 - Classes, types and React components: `PascalCase`.
 - Endpoints: plural nouns under `/api/v1`, path words in `kebab-case`, JSON keys in `snake_case`.
 - Tables: plural `snake_case`. Files: `kebab-case`. Environment variables: `UPPER_SNAKE_CASE`.
 
 **Data rules**
+
 - Money is `BIGINT` paise, never floating point.
 - Timestamps are `TIMESTAMPTZ` in UTC. Business dates (meal date, billing period) are `DATE` in `Asia/Kolkata`.
 - IDs are UUIDv7. Enumerations are `TEXT` with a `CHECK`.
@@ -18,6 +22,7 @@ Version 1.3 · 26 December 2026 · Based on PDR 1.3 (mobile app for all mess/PG 
 **Linting:** ESLint (with `@typescript-eslint/naming-convention` enforcing the above), Prettier, `tsc --noEmit`; all block merges.
 
 ## 2. System Architecture
+
 ```mermaid
 flowchart LR
   A[Android and iOS app - Mess/PG ops] --> L[Load balancer]
@@ -32,11 +37,12 @@ flowchart LR
   R[Razorpay and WhatsApp webhooks] --> L
 ```
 
-**Repository (monorepo, pnpm)** *(default)*: `apps/api`, `apps/worker`, `apps/web` (Admin, public discovery, owner subscription checkout & legal pages only — no mess/PG ops), `apps/mobile` (all mess/PG operations + in-app discovery), `packages/shared` (types, validation schemas, money helpers, design tokens, locales), `infra`.
+**Repository (monorepo, pnpm)** _(default)_: `apps/api`, `apps/worker`, `apps/web` (Admin, public discovery, owner subscription checkout & legal pages only — no mess/PG ops), `apps/mobile` (all mess/PG operations + in-app discovery), `packages/shared` (types, validation schemas, money helpers, design tokens, locales), `infra`.
 
 **API modules:** auth, businesses, members, meals, stays, billing, payments, tickets, reviews, messaging, discovery, imports, subscriptions, referrals, admin.
 
 **End-to-end flow (meal skip)**
+
 1. The app or WhatsApp webhook calls the same `meal_service.create_skip`.
 2. The guard checks token and membership; the service checks the cutoff using server time.
 3. A transaction writes `meal_skips` and an `outbox_events` row.
@@ -49,15 +55,18 @@ The outbox means a notification is not lost if the process stops after saving.
 **Containers:** `api`, `worker`, `web`, `postgres`, `valkey`. API and worker share one image with different commands.
 
 ## 3. Flagship Feature: Billing and Ledger Engine
+
 This is the hardest part: meals, skips, rent, utilities, part months, cash and online money must produce one correct, explainable bill.
 
 ### 3.1 Principles
+
 - The ledger is append-only. A balance is the sum of entries; nothing is edited or deleted.
 - One invoice per membership per period (database unique constraint).
 - Every invoice line stores how it was calculated.
 - Plan prices are copied onto the subscription, so a price change never rewrites past bills.
 
 ### 3.2 Algorithm: `generate_invoice(membership_id, period_start, period_end)`
+
 1. Lock the membership row. If an issued invoice exists for the period, return it.
 2. **Meal plan:** `active_days` = days the plan was active. `base = floor(monthly_price_paise × active_days / days_in_period)`.
 3. **Skip credit:** group `meal_skips` by meal type into runs of consecutive dates. A run counts only if its length ≥ `min_skip_days` (1 means every skip). `credit = counted_skips × skip_credit_paise`, capped at `base`.
@@ -71,32 +80,37 @@ This is the hardest part: meals, skips, rent, utilities, part months, cash and o
 **Utility split:** each resident's weight is occupied days. Give `floor(total × weight / sum_weights)` to each, then hand out remaining paise one at a time by largest remainder, ties by `membership_id`. Shares always add to the total.
 
 ### 3.3 Payment application
+
 `record_payment` runs in one transaction: insert `payments` (unique `idempotency_key`), post a `payment` ledger entry, allocate to the oldest unpaid invoices, and keep any excess as advance. A reversal posts an opposite entry and reopens the invoices.
 
 ### 3.4 Payment modes
-| Mode | Confirmation |
-|---|---|
-| `gateway` | Signed Razorpay webhook; split settlement to the owner's linked account |
-| `direct_upi` | UPI link to the owner's ID; the owner confirms receipt |
-| `cash` | Owner or permitted staff marks it received |
+
+| Mode         | Confirmation                                                            |
+| ------------ | ----------------------------------------------------------------------- |
+| `gateway`    | Signed Razorpay webhook; split settlement to the owner's linked account |
+| `direct_upi` | UPI link to the owner's ID; the owner confirms receipt                  |
+| `cash`       | Owner or permitted staff marks it received                              |
 
 A screenshot or an app redirect is never proof of payment.
 
 ### 3.5 Edge cases
-| Case | Behaviour |
-|---|---|
-| Joins or leaves mid-month | Pro-rata; leaving triggers a final invoice with deposit settlement |
-| Skip at the cutoff instant | Accepted only if `server_time < cutoff_at` |
-| Owner closes the kitchen | `meal_closures` credits everyone; no member skip needed |
-| Error found after issue | Add an adjustment, or void an unpaid invoice and regenerate |
-| Duplicate webhook | Unique `provider_event_id`; second delivery does nothing |
-| Partial payment | Invoice becomes `partially_paid` |
-| Opening dues from import | Saved on `import_rows.parsed_data` (`opening_due_paise`) during P1 CSV import and held until P3, when they are posted to `ledger_entries` with `entry_type = 'opening'` |
+
+| Case                       | Behaviour                                                                                                                                                               |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Joins or leaves mid-month  | Pro-rata; leaving triggers a final invoice with deposit settlement                                                                                                      |
+| Skip at the cutoff instant | Accepted only if `server_time < cutoff_at`                                                                                                                              |
+| Owner closes the kitchen   | `meal_closures` credits everyone; no member skip needed                                                                                                                 |
+| Error found after issue    | Add an adjustment, or void an unpaid invoice and regenerate                                                                                                             |
+| Duplicate webhook          | Unique `provider_event_id`; second delivery does nothing                                                                                                                |
+| Partial payment            | Invoice becomes `partially_paid`                                                                                                                                        |
+| Opening dues from import   | Saved on `import_rows.parsed_data` (`opening_due_paise`) during P1 CSV import and held until P3, when they are posted to `ledger_entries` with `entry_type = 'opening'` |
 
 ## 4. Database Design
+
 Every table has `id (UUID, Primary Key)`, `created_at (TIMESTAMPTZ, Not Null, Default now())` and `updated_at (TIMESTAMPTZ, Not Null, Default now())`; these are not repeated. "FK" means Foreign Key. Columns are Not Null unless marked Null.
 
 ### Identity and business
+
 - `users`
   - `phone` (VARCHAR(15), Unique)
   - `full_name` (VARCHAR(100))
@@ -160,6 +174,7 @@ Every table has `id (UUID, Primary Key)`, `created_at (TIMESTAMPTZ, Not Null, De
   - Unique (`business_id`, `user_id`, `role`) where `property_id IS NULL`
 
 ### Meals
+
 - `meal_plans`
   - `business_id` (UUID, FK → businesses.id)
   - `name` (VARCHAR(80))
@@ -216,6 +231,7 @@ Every table has `id (UUID, Primary Key)`, `created_at (TIMESTAMPTZ, Not Null, De
   - `delivered_by` (UUID, Null, FK → users.id)
 
 ### PG
+
 - `rooms`
   - `property_id` (UUID, FK → properties.id)
   - `room_number` (VARCHAR(20))
@@ -260,7 +276,9 @@ Every table has `id (UUID, Primary Key)`, `created_at (TIMESTAMPTZ, Not Null, De
   - `amount_paise` (BIGINT)
 
 ### Money
+
 All tables below carry `business_id (UUID, FK → businesses.id)`.
+
 - `invoices`
   - `membership_id` (UUID, FK → memberships.id)
   - `period_start` (DATE)
@@ -306,6 +324,7 @@ All tables below carry `business_id (UUID, FK → businesses.id)`.
   - `spent_on` (DATE)
 
 ### Community, messaging, platform
+
 - `tickets`
   - `business_id` (UUID, Null, FK → businesses.id; Null for platform support)
   - `created_by` (UUID, FK → users.id)
@@ -423,129 +442,139 @@ All tables below carry `business_id (UUID, FK → businesses.id)`.
   - `changes` (JSONB)
 
 ## 5. REST API Design
+
 Base `/api/v1`. `B` = `/businesses/{business_id}`. Success: `{ "data": …, "meta": {…} }`; errors: section 12. Lists accept `cursor` and `limit` (max 100). Money and order creation require an `Idempotency-Key` header. Auth is required unless marked public.
 
 ### Auth and profile
-| Method and path | Request | Response `data` |
-|---|---|---|
-| POST /auth/otp-requests (public) | `{phone}` | `{expires_in}` |
-| POST /auth/sessions (public) | `{phone, code, device_name}` | `{access_token, refresh_token, user}` |
-| POST /auth/password-sessions (public) | `{phone, password}` | same as above |
-| POST /auth/token-refreshes (public) | `{refresh_token}` | new token pair |
-| DELETE /auth/sessions/current | — | 204 |
-| GET, PATCH /users/me | `{full_name?, language?, password?}` | user, memberships |
-| DELETE /users/me | `{code}` | `{deletion_due_on}` |
-| POST /users/me/device-tokens | `{token, platform}` | `{id}` |
-| POST, DELETE /users/me/consents | `{purpose, notice_version, guardian_phone?}` | consent |
+
+| Method and path                       | Request                                      | Response `data`                       |
+| ------------------------------------- | -------------------------------------------- | ------------------------------------- |
+| POST /auth/otp-requests (public)      | `{phone}`                                    | `{expires_in}`                        |
+| POST /auth/sessions (public)          | `{phone, code, device_name}`                 | `{access_token, refresh_token, user}` |
+| POST /auth/password-sessions (public) | `{phone, password}`                          | same as above                         |
+| POST /auth/token-refreshes (public)   | `{refresh_token}`                            | new token pair                        |
+| DELETE /auth/sessions/current         | —                                            | 204                                   |
+| GET, PATCH /users/me                  | `{full_name?, language?, password?}`         | user, memberships                     |
+| DELETE /users/me                      | `{code}`                                     | `{deletion_due_on}`                   |
+| POST /users/me/device-tokens          | `{token, platform}`                          | `{id}`                                |
+| POST, DELETE /users/me/consents       | `{purpose, notice_version, guardian_phone?}` | consent                               |
 
 ### Business, members, imports
-| Method and path | Request | Response `data` |
-|---|---|---|
-| POST /businesses | `{name, kind, referral_code?}` | business (also creates active `owner` membership with `property_id = null`) |
-| GET, PATCH B | `{name?, upi_id?}` | business |
-| POST, GET B/properties | `{name, address, city, state, pincode, latitude, longitude}` | property |
-| POST B/invites | `{property_id, phone, full_name, role, permissions?}` | `{membership_id, invite_url}` |
-| POST /invites/{membership_id}/acceptances | `{}` | membership (`active`; caller must match invited `user_id` and `status = 'invited'`) |
-| POST /join-requests | `{property_id}` | membership (pending) |
-| GET B/memberships | query `status, role` | memberships |
-| PATCH B/memberships/{id} | `{status?, permissions?, delivery_address?}` | membership |
-| POST /memberships/{id}/leave-requests | `{leave_on}` | `{status, estimated_balance_paise}` |
-| POST B/uploads | `{content_type, size, kind}` | `{upload_url, s3_key}` |
-| POST B/import-jobs | `{source, s3_key?}` | import job |
-| GET B/import-jobs/{id} | — | job, rows |
-| PATCH B/import-jobs/{id}/rows/{row_id} | `{parsed_data, status}` | row |
-| POST B/import-jobs/{id}/approvals | `{}` | `{imported_count}` (creates memberships now; retains `opening_due_paise` on `import_rows` to post as `opening` ledger entries in P3) |
+
+| Method and path                           | Request                                                      | Response `data`                                                                                                                      |
+| ----------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| POST /businesses                          | `{name, kind, referral_code?}`                               | business (also creates active `owner` membership with `property_id = null`)                                                          |
+| GET, PATCH B                              | `{name?, upi_id?}`                                           | business                                                                                                                             |
+| POST, GET B/properties                    | `{name, address, city, state, pincode, latitude, longitude}` | property                                                                                                                             |
+| POST B/invites                            | `{property_id, phone, full_name, role, permissions?}`        | `{membership_id, invite_url}`                                                                                                        |
+| POST /invites/{membership_id}/acceptances | `{}`                                                         | membership (`active`; caller must match invited `user_id` and `status = 'invited'`)                                                  |
+| POST /join-requests                       | `{property_id}`                                              | membership (pending)                                                                                                                 |
+| GET B/memberships                         | query `status, role`                                         | memberships                                                                                                                          |
+| PATCH B/memberships/{id}                  | `{status?, permissions?, delivery_address?}`                 | membership                                                                                                                           |
+| POST /memberships/{id}/leave-requests     | `{leave_on}`                                                 | `{status, estimated_balance_paise}`                                                                                                  |
+| POST B/uploads                            | `{content_type, size, kind}`                                 | `{upload_url, s3_key}`                                                                                                               |
+| POST B/import-jobs                        | `{source, s3_key?}`                                          | import job                                                                                                                           |
+| GET B/import-jobs/{id}                    | —                                                            | job, rows                                                                                                                            |
+| PATCH B/import-jobs/{id}/rows/{row_id}    | `{parsed_data, status}`                                      | row                                                                                                                                  |
+| POST B/import-jobs/{id}/approvals         | `{}`                                                         | `{imported_count}` (creates memberships now; retains `opening_due_paise` on `import_rows` to post as `opening` ledger entries in P3) |
 
 ### Meals
-| Method and path | Request | Response `data` |
-|---|---|---|
-| GET, POST B/meal-plans | `{name, meal_types, monthly_price_paise, skip_credit_paise, min_skip_days}` | plan |
-| POST B/plan-subscriptions | `{membership_id, meal_plan_id, starts_on}` | subscription |
-| PUT B/properties/{id}/meal-cutoffs | `{cutoffs:[{meal_type, cutoff_time, day_offset}]}` | cutoffs |
-| GET, PUT B/properties/{id}/menus | query `from, to` / `{menu_date, meal_type, items}` | menus |
-| GET /memberships/{id}/meals | query `from, to` | days with menu, skip state, cutoff |
-| POST /memberships/{id}/meal-skips | `{dates:[], meal_types:[]}` | `{accepted:[], rejected:[{date, meal_type, code}]}` |
-| DELETE /memberships/{id}/meal-skips/{skip_id} | — | 204 before cutoff |
-| POST /memberships/{id}/extra-orders | `{meal_date, meal_type, quantity}` | order |
-| POST B/meal-closures | `{property_id, closed_on, meal_type, reason?}` | closure |
-| GET B/kitchen-counts | query `property_id, date, meal_type` | `{regular, skipped, extra, total}` |
-| GET B/deliveries | same query | `[{id, name, address, quantity, delivered_at}]` |
-| PATCH B/deliveries/{id} | `{delivered: true}` | delivery |
+
+| Method and path                               | Request                                                                     | Response `data`                                     |
+| --------------------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------- |
+| GET, POST B/meal-plans                        | `{name, meal_types, monthly_price_paise, skip_credit_paise, min_skip_days}` | plan                                                |
+| POST B/plan-subscriptions                     | `{membership_id, meal_plan_id, starts_on}`                                  | subscription                                        |
+| PUT B/properties/{id}/meal-cutoffs            | `{cutoffs:[{meal_type, cutoff_time, day_offset}]}`                          | cutoffs                                             |
+| GET, PUT B/properties/{id}/menus              | query `from, to` / `{menu_date, meal_type, items}`                          | menus                                               |
+| GET /memberships/{id}/meals                   | query `from, to`                                                            | days with menu, skip state, cutoff                  |
+| POST /memberships/{id}/meal-skips             | `{dates:[], meal_types:[]}`                                                 | `{accepted:[], rejected:[{date, meal_type, code}]}` |
+| DELETE /memberships/{id}/meal-skips/{skip_id} | —                                                                           | 204 before cutoff                                   |
+| POST /memberships/{id}/extra-orders           | `{meal_date, meal_type, quantity}`                                          | order                                               |
+| POST B/meal-closures                          | `{property_id, closed_on, meal_type, reason?}`                              | closure                                             |
+| GET B/kitchen-counts                          | query `property_id, date, meal_type`                                        | `{regular, skipped, extra, total}`                  |
+| GET B/deliveries                              | same query                                                                  | `[{id, name, address, quantity, delivered_at}]`     |
+| PATCH B/deliveries/{id}                       | `{delivered: true}`                                                         | delivery                                            |
 
 ### PG
-| Method and path | Request | Response `data` |
-|---|---|---|
-| GET, POST B/rooms | `{property_id, room_number, floor, gender_preference}` | rooms with beds |
-| POST B/rooms/{id}/beds | `{label, monthly_rent_paise}` | bed |
-| POST B/stays | `{membership_id, bed_id, starts_on, rent_paise}` | stay |
-| POST B/stays/{id}/notices | `{leave_on}` | stay |
-| POST B/stays/{id}/checkouts | `{ends_on, deductions:[{amount_paise, reason}]}` | `{final_invoice_id, refund_paise}` |
-| POST B/stays/{id}/deposits | `{entry_type, amount_paise, reason?}` | deposit entry |
-| POST B/memberships/{id}/documents | `{kind, s3_key, id_last4?}` | document |
-| POST B/utility-bills | `{property_id, room_id?, period_start, period_end, amount_paise}` | bill, shares |
+
+| Method and path                   | Request                                                           | Response `data`                    |
+| --------------------------------- | ----------------------------------------------------------------- | ---------------------------------- |
+| GET, POST B/rooms                 | `{property_id, room_number, floor, gender_preference}`            | rooms with beds                    |
+| POST B/rooms/{id}/beds            | `{label, monthly_rent_paise}`                                     | bed                                |
+| POST B/stays                      | `{membership_id, bed_id, starts_on, rent_paise}`                  | stay                               |
+| POST B/stays/{id}/notices         | `{leave_on}`                                                      | stay                               |
+| POST B/stays/{id}/checkouts       | `{ends_on, deductions:[{amount_paise, reason}]}`                  | `{final_invoice_id, refund_paise}` |
+| POST B/stays/{id}/deposits        | `{entry_type, amount_paise, reason?}`                             | deposit entry                      |
+| POST B/memberships/{id}/documents | `{kind, s3_key, id_last4?}`                                       | document                           |
+| POST B/utility-bills              | `{property_id, room_id?, period_start, period_end, amount_paise}` | bill, shares                       |
 
 ### Billing and payments
-| Method and path | Request | Response `data` |
-|---|---|---|
-| POST B/billing-runs | `{period_start, period_end, due_on}` | `{job_id}` |
-| GET B/invoices | query `status, period_start` | invoices |
-| GET /invoices/{id} | — | invoice, lines, payments |
-| POST B/invoices/{id}/issues | `{}` | issued invoice |
-| POST B/invoices/{id}/voids | `{reason}` | void invoice |
-| POST /invoices/{id}/disputes | `{reason}` | ticket |
-| POST B/adjustments | `{membership_id, amount_paise, reason}` | adjustment |
-| POST /invoices/{id}/payment-intents | `{mode, amount_paise}` | `{payment_id, checkout_url?, upi_url?}` |
-| POST B/payments | `{membership_id, amount_paise, mode: "cash"}` | payment |
-| POST B/payments/{id}/confirmations | `{received: true}` | payment |
-| POST B/payments/{id}/reversals | `{reason}` | reversal |
-| GET /memberships/{id}/ledger | — | entries, balance |
-| GET, POST B/expenses | `{property_id, category, amount_paise, spent_on}` | expense |
-| GET B/reports/summary | query `from, to` | collections, dues, expenses, net, occupancy, joined, left |
-| POST B/report-exports | `{report, format: "csv" or "xlsx", from, to}` | `{job_id}` |
-| GET /jobs/{id} | — | `{status, download_url?}` |
+
+| Method and path                     | Request                                           | Response `data`                                           |
+| ----------------------------------- | ------------------------------------------------- | --------------------------------------------------------- |
+| POST B/billing-runs                 | `{period_start, period_end, due_on}`              | `{job_id}`                                                |
+| GET B/invoices                      | query `status, period_start`                      | invoices                                                  |
+| GET /invoices/{id}                  | —                                                 | invoice, lines, payments                                  |
+| POST B/invoices/{id}/issues         | `{}`                                              | issued invoice                                            |
+| POST B/invoices/{id}/voids          | `{reason}`                                        | void invoice                                              |
+| POST /invoices/{id}/disputes        | `{reason}`                                        | ticket                                                    |
+| POST B/adjustments                  | `{membership_id, amount_paise, reason}`           | adjustment                                                |
+| POST /invoices/{id}/payment-intents | `{mode, amount_paise}`                            | `{payment_id, checkout_url?, upi_url?}`                   |
+| POST B/payments                     | `{membership_id, amount_paise, mode: "cash"}`     | payment                                                   |
+| POST B/payments/{id}/confirmations  | `{received: true}`                                | payment                                                   |
+| POST B/payments/{id}/reversals      | `{reason}`                                        | reversal                                                  |
+| GET /memberships/{id}/ledger        | —                                                 | entries, balance                                          |
+| GET, POST B/expenses                | `{property_id, category, amount_paise, spent_on}` | expense                                                   |
+| GET B/reports/summary               | query `from, to`                                  | collections, dues, expenses, net, occupancy, joined, left |
+| POST B/report-exports               | `{report, format: "csv" or "xlsx", from, to}`     | `{job_id}`                                                |
+| GET /jobs/{id}                      | —                                                 | `{status, download_url?}`                                 |
 
 ### Tickets, community, discovery
-| Method and path | Request | Response `data` |
-|---|---|---|
-| POST, GET /tickets | `{business_id?, category, subject, body}` | ticket(s) |
-| POST /tickets/{id}/messages | `{body, s3_key?}` | message |
-| PATCH /tickets/{id} | `{status}` | ticket |
-| GET, POST B/notices | `{property_id, title, body}` | notice |
-| GET /properties/{id}/reviews (public) | — | reviews, averages |
-| PUT /properties/{id}/reviews/me | `{food, hygiene, value, behaviour?, facilities?, comment?}` | review |
-| POST /reviews/{id}/replies | `{owner_reply}` | review |
-| POST /reviews/{id}/reports | `{reason}` | 202 |
-| PUT B/properties/{id}/listing | `{is_published, price_from_paise, food_type, offers_dabba}` | listing |
-| GET /listings (public) | query `latitude, longitude, radius_km, max_price_paise, food_type, kind, gender` | listings with `distance_m` |
-| POST /listings/{id}/leads | `{share_phone}` | lead |
-| GET, PATCH B/leads | `{status}` | leads |
-| GET /ads (public) | query `city, placement` | ads, empty if ad-free |
+
+| Method and path                       | Request                                                                          | Response `data`            |
+| ------------------------------------- | -------------------------------------------------------------------------------- | -------------------------- |
+| POST, GET /tickets                    | `{business_id?, category, subject, body}`                                        | ticket(s)                  |
+| POST /tickets/{id}/messages           | `{body, s3_key?}`                                                                | message                    |
+| PATCH /tickets/{id}                   | `{status}`                                                                       | ticket                     |
+| GET, POST B/notices                   | `{property_id, title, body}`                                                     | notice                     |
+| GET /properties/{id}/reviews (public) | —                                                                                | reviews, averages          |
+| PUT /properties/{id}/reviews/me       | `{food, hygiene, value, behaviour?, facilities?, comment?}`                      | review                     |
+| POST /reviews/{id}/replies            | `{owner_reply}`                                                                  | review                     |
+| POST /reviews/{id}/reports            | `{reason}`                                                                       | 202                        |
+| PUT B/properties/{id}/listing         | `{is_published, price_from_paise, food_type, offers_dabba}`                      | listing                    |
+| GET /listings (public)                | query `latitude, longitude, radius_km, max_price_paise, food_type, kind, gender` | listings with `distance_m` |
+| POST /listings/{id}/leads             | `{share_phone}`                                                                  | lead                       |
+| GET, PATCH B/leads                    | `{status}`                                                                       | leads                      |
+| GET /ads (public)                     | query `city, placement`                                                          | ads, empty if ad-free      |
 
 ### Platform and admin
-| Method and path | Request | Response `data` |
-|---|---|---|
-| GET /platform-plans (public) | — | plans |
-| GET B/subscription | — | plan, status, usage |
-| POST B/subscription-checkouts (web only) | `{plan_code, autopay}` | `{checkout_url}` |
-| GET /users/me/referrals | — | code, referrals, rewards |
-| POST /rewards/{id}/spins | `{}` | `{prize}` |
-| GET /admin/businesses | query `verification_status` | businesses |
-| PATCH /admin/businesses/{id} | `{verification_status?, suspended?, reason}` | business |
-| PATCH /admin/users/{id}/phone | `{phone, reason}` | user (checks `phone` uniqueness, revokes all active sessions, logs to `audit_logs`) |
-| GET, PATCH /admin/referrals/{id} | `{status, reason}` | referral |
-| PATCH /admin/reviews/{id} | `{status, reason}` | review |
-| GET, POST, PATCH /admin/ads | ad fields | ads |
-| GET, POST, PATCH /admin/platform-plans | plan fields | plans |
-| GET /admin/audit-logs | filters | entries |
+
+| Method and path                          | Request                                      | Response `data`                                                                     |
+| ---------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------------------- |
+| GET /platform-plans (public)             | —                                            | plans                                                                               |
+| GET B/subscription                       | —                                            | plan, status, usage                                                                 |
+| POST B/subscription-checkouts (web only) | `{plan_code, autopay}`                       | `{checkout_url}`                                                                    |
+| GET /users/me/referrals                  | —                                            | code, referrals, rewards                                                            |
+| POST /rewards/{id}/spins                 | `{}`                                         | `{prize}`                                                                           |
+| GET /admin/businesses                    | query `verification_status`                  | businesses                                                                          |
+| PATCH /admin/businesses/{id}             | `{verification_status?, suspended?, reason}` | business                                                                            |
+| PATCH /admin/users/{id}/phone            | `{phone, reason}`                            | user (checks `phone` uniqueness, revokes all active sessions, logs to `audit_logs`) |
+| GET, PATCH /admin/referrals/{id}         | `{status, reason}`                           | referral                                                                            |
+| PATCH /admin/reviews/{id}                | `{status, reason}`                           | review                                                                              |
+| GET, POST, PATCH /admin/ads              | ad fields                                    | ads                                                                                 |
+| GET, POST, PATCH /admin/platform-plans   | plan fields                                  | plans                                                                               |
+| GET /admin/audit-logs                    | filters                                      | entries                                                                             |
 
 ### Webhooks (public, signature checked)
-| Method and path | Payload | Response |
-|---|---|---|
-| POST /webhooks/razorpay | provider event | 200 |
-| GET /webhooks/whatsapp | verification challenge | challenge |
-| POST /webhooks/whatsapp | messages and statuses | 200 |
+
+| Method and path         | Payload                | Response  |
+| ----------------------- | ---------------------- | --------- |
+| POST /webhooks/razorpay | provider event         | 200       |
+| GET /webhooks/whatsapp  | verification challenge | challenge |
+| POST /webhooks/whatsapp | messages and statuses  | 200       |
 
 ## 6. Security Design
+
 - **OTP:** 6 digits, HMAC-SHA-256 hashed, 5-minute expiry, 5 attempts; 3 sends per phone per 15 minutes, plus IP limits.
 - **Passwords:** Argon2id (19 MiB, 2 iterations, parallelism 1), minimum 10 characters.
 - **Tokens:** access JWT (EdDSA, 15 minutes); opaque refresh token (30 days), rotated on use. Reuse of an old token revokes the whole family.
@@ -559,41 +588,50 @@ Base `/api/v1`. `B` = `/businesses/{business_id}`. Success: `{ "data": …, "met
 - **General:** TLS 1.2+, schema validation on all input, parameterised queries, strict CORS, secrets in AWS Secrets Manager.
 
 ## 7. Frontend Technical Design
+
 **Mobile (all mess & PG operations):** Expo Router with route groups `(auth)`, `(owner)`, `(staff)`, `(member)` and `(seeker)`; a role switcher for people with several memberships. No owner subscription purchase buttons or checkout links inside the mobile app (per PDR 9.2).
-- Server data: TanStack Query. Local UI state: Zustand *(default)*. Forms: React Hook Form with Zod schemas from `packages/shared`.
+
+- Server data: TanStack Query. Local UI state: Zustand _(default)_. Forms: React Hook Form with Zod schemas from `packages/shared`.
 - Offline: cache kitchen counts, delivery list, menu and bills in SQLite with a "last updated" time. Only delivery ticks queue offline; skips and payments need a connection, so no one believes a late skip was accepted.
 - i18n: i18next with `en` and `hi`.
 - Push deep links open the related bill, ticket or menu.
 
 **Web (strictly platform-only — NO mess or PG operational work):** Next.js App Router with React components:
+
 - Server-rendered public read-only discovery listings (`/`, `/listings`, `/properties/[id]`) + legal pages (`/privacy`, `/terms`, `/delete-account`).
 - Client dashboards **only** for Platform Admin (`/admin/*`) and Owner Subscription Plans & Checkout (`/pricing`, `/billing/checkout`). No menu, attendance, delivery, room/bed, member, ledger or ticket management screens exist on web.
 
 **UX rules:** owner home shows headcount, dues and open tickets; large touch targets; every list has loading, empty and error states.
 
 ## 8. Third-Party Integration Design
+
 ### 8.1 Email / OTP
-- OTP by SMS through MSG91 with DLT-registered templates. No automatic WhatsApp fallback *(default)*.
+
+- OTP by SMS through MSG91 with DLT-registered templates. No automatic WhatsApp fallback _(default)_.
 - Email is optional (owner receipts, admin alerts) through Amazon SES.
 - Providers sit behind `OtpProvider` and `EmailProvider` interfaces; local and test use fakes.
 
 ### 8.2 Payment Gateway (Sandbox)
+
 - Razorpay test mode: Orders and Payment Links, Route for linked owner accounts, Subscriptions for platform plans. Route eligibility and fees must be confirmed with Razorpay.
 - Verify the webhook HMAC on the raw body, store in `webhook_events`, reply 200, process in the worker.
 - A daily reconciliation job compares provider records with `payments`.
 
 ### 8.3 Messaging, maps, OCR
+
 - **WhatsApp:** approved utility templates; check the plan quota before sending; fall back to push.
 - **Push:** FCM (delivers to iOS through APNs); delete invalid tokens.
 - **Maps:** used for address picking; distance search runs in PostGIS.
 - **OCR:** Google Vision text detection; results always pass human review and owner approval.
 
 ## 9. Infrastructure & DevOps
+
 **Local:** `docker compose` runs postgres (PostGIS image), valkey, api, worker and web, with fake providers. Mobile runs on the host with Expo.
 
-**AWS (ap-south-1):** ALB, ECS Fargate (2+ API tasks, 1+ worker), RDS PostgreSQL Multi-AZ with point-in-time recovery, ElastiCache for Valkey, S3, CloudFront, WAF. Encrypted backups copy to ap-south-2. Targets *(default)*: restore point ≤ 15 minutes within region, ≤ 24 hours for regional loss; recovery time ≤ 4 hours.
+**AWS (ap-south-1):** ALB, ECS Fargate (2+ API tasks, 1+ worker), RDS PostgreSQL Multi-AZ with point-in-time recovery, ElastiCache for Valkey, S3, CloudFront, WAF. Encrypted backups copy to ap-south-2. Targets _(default)_: restore point ≤ 15 minutes within region, ≤ 24 hours for regional loss; recovery time ≤ 4 hours.
 
 **CI/CD (GitHub Actions)**
+
 1. Pull request: lint, type check, unit and integration tests, dependency and secret scan.
 2. Merge: build image, deploy to staging, run migrations, smoke test.
 3. Tag: manual approval, production rolling deploy.
@@ -602,41 +640,54 @@ Base `/api/v1`. `B` = `/businesses/{business_id}`. Success: `{ "data": …, "met
 Migrations are backward compatible (add, backfill, then remove), because older app versions stay in use.
 
 ## 10. Testing Strategy
+
 Tests run in Docker with no external network; providers are faked.
+
 - **Unit (Jest):** billing, pro-rata, utility split, cutoffs, subscription states. Property test: shares and ledger totals always balance.
 - **Integration (Jest + Supertest, real Postgres and Valkey):** endpoints, permissions, tenant isolation, webhook replay, concurrent payments.
 - **E2E:** Playwright for platform web flows (Admin, public discovery, subscription checkout) and Hurl/Supertest for API journeys. Mobile mess/PG flows use Maestro on an emulator; this runs outside the core Docker suite (iOS needs macOS).
 - **Load (k6):** meal cutoff peak and month-start bill run.
-- **Gates:** 90% line coverage on billing; 75% overall *(default)*.
+- **Gates:** 90% line coverage on billing; 75% overall _(default)_.
 
 ## 11. Business Logic Algorithms
-| Job | When (IST) | Logic |
-|---|---|---|
-| `outbox_publisher` | Continuous | Publish unsent events; consumers are idempotent |
-| `billing_draft_job` | 1st, 01:00 | Draft previous month, in batches |
-| `payment_reminder_job` | Daily 10:00 | Due −3, 0, +3, +7; then mark for owner call |
-| `subscription_state_job` | Daily 00:30 | Trial end; overdue; warn at due +15; suspend at due +22; payment restores at once |
-| `meal_cutoff_job` | Every 5 min | Freeze counts; notify owner and staff |
-| `ticket_autoclose_job` | Daily 02:00 | Close resolved tickets after 7 quiet days |
-| `referral_qualify_job` | Daily 03:00 | After 2 paid months and fraud checks, create rewards; cashback = min(30% of fees, ₹300) |
-| `reconciliation_job` | Daily 04:00 | Flag mismatches for admin |
-| `retention_purge_job` | Daily 05:00 | Delete expired OTPs, sessions and documents; anonymise deleted users |
 
-**Retention** *(default, confirm with a lawyer and CA)*: OTPs 1 day; ID documents 180 days after leaving; financial records 8 years; logs at least 1 year; import photos 30 days after import.
+| Job                      | When (IST)  | Logic                                                                                   |
+| ------------------------ | ----------- | --------------------------------------------------------------------------------------- |
+| `outbox_publisher`       | Continuous  | Publish unsent events; consumers are idempotent                                         |
+| `billing_draft_job`      | 1st, 01:00  | Draft previous month, in batches                                                        |
+| `payment_reminder_job`   | Daily 10:00 | Due −3, 0, +3, +7; then mark for owner call                                             |
+| `subscription_state_job` | Daily 00:30 | Trial end; overdue; warn at due +15; suspend at due +22; payment restores at once       |
+| `meal_cutoff_job`        | Every 5 min | Freeze counts; notify owner and staff                                                   |
+| `ticket_autoclose_job`   | Daily 02:00 | Close resolved tickets after 7 quiet days                                               |
+| `referral_qualify_job`   | Daily 03:00 | After 2 paid months and fraud checks, create rewards; cashback = min(30% of fees, ₹300) |
+| `reconciliation_job`     | Daily 04:00 | Flag mismatches for admin                                                               |
+| `retention_purge_job`    | Daily 05:00 | Delete expired OTPs, sessions and documents; anonymise deleted users                    |
+
+**Retention** _(default, confirm with a lawyer and CA)_: OTPs 1 day; ID documents 180 days after leaving; financial records 8 years; logs at least 1 year; import photos 30 days after import.
 
 **Review eligibility:** a current or past membership of at least 14 days at the property.
 
 ## 12. Error Handling & Logging
+
 Error shape:
+
 ```json
-{ "error": { "code": "CUTOFF_PASSED", "message": "The time to skip lunch has passed.", "details": [], "request_id": "..." } }
+{
+  "error": {
+    "code": "CUTOFF_PASSED",
+    "message": "The time to skip lunch has passed.",
+    "details": [],
+    "request_id": "..."
+  }
+}
 ```
-| Status | Use |
-|---|---|
-| 400 / 422 | Bad format / rule broken |
+
+| Status          | Use                                                                      |
+| --------------- | ------------------------------------------------------------------------ |
+| 400 / 422       | Bad format / rule broken                                                 |
 | 401 / 403 / 404 | Not signed in / not allowed / not found (also for another tenant's data) |
-| 409 | Duplicate or conflicting state |
-| 429 / 500 | Rate limit / unexpected fault |
+| 409             | Duplicate or conflicting state                                           |
+| 429 / 500       | Rate limit / unexpected fault                                            |
 
 - Messages are plain, translated by `code`, and say what to do next. No stack traces reach users.
 - JSON logs: `timestamp, level, request_id, user_id, business_id, route, status, duration_ms, message`.
@@ -646,7 +697,9 @@ Error shape:
 - Queue retries: 5 with exponential backoff, then a dead-letter queue.
 
 ## 13. Operational Runbook
+
 These scripts are to be defined in `package.json` during M1.
+
 ```bash
 corepack enable && pnpm install
 cp .env.example .env
@@ -662,24 +715,27 @@ pnpm lint && pnpm typecheck
 docker compose logs -f api worker
 docker compose down
 ```
+
 **Rollback:** redeploy the previous image; fix data with a new migration, not by editing the ledger.
 
 ## 14. Technical Dependencies & Licenses
+
 The stack is JavaScript, so there are no Python packages. Verify licences with an automated scan at each release.
 
-| Dependency | Licence |
-|---|---|
-| Node.js, React, React Native, Expo, Next.js, NestJS | MIT |
-| TypeScript, Prisma, Playwright, Maestro | Apache-2.0 |
-| PostgreSQL | PostgreSQL License |
-| PostGIS | GPL-2.0-or-later |
-| Valkey | BSD-3-Clause |
-| BullMQ, Zod, TanStack Query, Zustand, React Hook Form, i18next, Jest, Supertest, jose, argon2 (node) | MIT |
-| k6 (test tool only) | AGPL-3.0 |
+| Dependency                                                                                           | Licence            |
+| ---------------------------------------------------------------------------------------------------- | ------------------ |
+| Node.js, React, React Native, Expo, Next.js, NestJS                                                  | MIT                |
+| TypeScript, Prisma, Playwright, Maestro                                                              | Apache-2.0         |
+| PostgreSQL                                                                                           | PostgreSQL License |
+| PostGIS                                                                                              | GPL-2.0-or-later   |
+| Valkey                                                                                               | BSD-3-Clause       |
+| BullMQ, Zod, TanStack Query, Zustand, React Hook Form, i18next, Jest, Supertest, jose, argon2 (node) | MIT                |
+| k6 (test tool only)                                                                                  | AGPL-3.0           |
 
 Prisma handles models and migrations; PostGIS columns, RLS and exclusion constraints use raw SQL migrations.
 
 ## 15. Open Issues & Decisions Pending
+
 1. Is Razorpay Route available to small, unregistered mess owners? If not, launch with `direct_upi` and cash.
 2. Will Apple accept web-only owner subscription checkout? Keep Apple In-App Purchase fallback endpoints ready if required by review.
 3. Member UPI Autopay is deferred until the gateway setup is confirmed.
@@ -688,6 +744,7 @@ Prisma handles models and migrations; PostGIS columns, RLS and exclusion constra
 6. Legal review: retention, guardian consent, spin rewards, tenant verification by state.
 
 ## 16. Appendix — Environment Variable Reference
+
 ```dotenv
 NODE_ENV=development
 APP_URL=http://localhost:3000

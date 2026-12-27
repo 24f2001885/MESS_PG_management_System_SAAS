@@ -42,7 +42,7 @@ export default [
         },
         {
           selector: 'variable',
-          format: ['snake_case', 'UPPER_SNAKE_CASE', 'PascalCase'],
+          format: ['snake_case', 'UPPER_CASE', 'PascalCase'],
           leadingUnderscore: 'allow',
         },
         {
@@ -61,7 +61,7 @@ export default [
         },
         {
           selector: 'enumMember',
-          format: ['UPPER_SNAKE_CASE'],
+          format: ['UPPER_CASE'],
         },
         {
           selector: 'import',

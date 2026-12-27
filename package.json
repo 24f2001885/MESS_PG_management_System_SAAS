@@ -21,6 +21,10 @@
     "verify": "pnpm typecheck && pnpm test"
   },
   "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "^8.26.0",
+    "@typescript-eslint/parser": "^8.26.0",
+    "eslint": "^9.22.0",
+    "prettier": "^3.5.3",
     "typescript": "^5.8.3"
   },
   "pnpm": {

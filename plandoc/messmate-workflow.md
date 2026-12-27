@@ -5,19 +5,19 @@ The commands and configs below are starter templates. They have not been run aga
 
 ## 1. Tools
 
-| Job | Tool |
-|---|---|
-| One command entry point | Make |
-| Packages | pnpm workspaces (monorepo) |
-| Lint and format (TypeScript) | ESLint, Prettier |
-| Lint and format (Python scripts, if any) | Ruff |
-| Type check | `tsc --noEmit` |
-| Unit and API tests | Jest, Supertest |
-| Web and app journeys | Playwright, Maestro |
-| Load test | k6 |
-| Containers | Docker Compose |
-| CI/CD | GitHub Actions, GitHub Container Registry |
-| App builds and updates | EAS Build, EAS Update |
+| Job                                      | Tool                                      |
+| ---------------------------------------- | ----------------------------------------- |
+| One command entry point                  | Make                                      |
+| Packages                                 | pnpm workspaces (monorepo)                |
+| Lint and format (TypeScript)             | ESLint, Prettier                          |
+| Lint and format (Python scripts, if any) | Ruff                                      |
+| Type check                               | `tsc --noEmit`                            |
+| Unit and API tests                       | Jest, Supertest                           |
+| Web and app journeys                     | Playwright, Maestro                       |
+| Load test                                | k6                                        |
+| Containers                               | Docker Compose                            |
+| CI/CD                                    | GitHub Actions, GitHub Container Registry |
+| App builds and updates                   | EAS Build, EAS Update                     |
 
 ## 2. Repository
 
@@ -134,11 +134,11 @@ Pin the Ruff version once you have Python code. Add dependency and secret scanni
 
 ## 6. Delivery
 
-| Trigger | Action |
-|---|---|
+| Trigger         | Action                                                                                                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | Merge to `main` | After CI passes, build `messmate-api` and `messmate-web`, tag with the commit ID, deploy to staging on your server, smoke test |
-| Tag `v*` | Promote the same images to AWS production, migrate, roll out, health check |
-| Mobile release | EAS Build, then TestFlight and Play testing, then store release |
+| Tag `v*`        | Promote the same images to AWS production, migrate, roll out, health check                                                     |
+| Mobile release  | EAS Build, then TestFlight and Play testing, then store release                                                                |
 
 - The API and worker share one image with different commands.
 - The web app must read environment settings at run time. `NEXT_PUBLIC_` values are fixed at build time, which would stop one image working in both environments.
@@ -148,28 +148,28 @@ Pin the Ruff version once you have Python code. Add dependency and secret scanni
 
 ## 7. Testing
 
-| Level | When | Must cover |
-|---|---|---|
-| Unit | Every pull request | Billing, pro-rata, utility split, cutoffs |
-| API | Every pull request | Permissions, tenant isolation, duplicate webhooks, concurrent payments |
-| Journeys | Weekly and before release | Join, skip meal, bill, pay, ticket |
-| Load | Before launch | Meal cutoff peak, month-start bill run |
-| Restore | Monthly | Backup restores and totals match |
+| Level    | When                      | Must cover                                                             |
+| -------- | ------------------------- | ---------------------------------------------------------------------- |
+| Unit     | Every pull request        | Billing, pro-rata, utility split, cutoffs                              |
+| API      | Every pull request        | Permissions, tenant isolation, duplicate webhooks, concurrent payments |
+| Journeys | Weekly and before release | Join, skip meal, bill, pay, ticket                                     |
+| Load     | Before launch             | Meal cutoff peak, month-start bill run                                 |
+| Restore  | Monthly                   | Backup restores and totals match                                       |
 
 Coverage targets: 90% of lines for billing, 75% overall.
 
 ## 8. Phases
 
-| Weeks | Stage | Person A | Person B | Exit check |
-|---|---|---|---|---|
-| 1–2 | Setup | Repo, pipeline, server | Interviews, designs, accounts | `make ci` passes |
-| 3–7 | Foundation | Login, roles, isolation, audit | App shell, admin, setup, CSV import | OTP login works on staging |
-| 8–12 | Mess | Skips, cutoffs, headcount, push | Menu, extras, delivery, tickets | Cook sees correct count |
-| 13–18 | Money | Ledger, invoices, Razorpay | Payments, cash, reminders, reports | Bills match ledger |
-| 19–23 | PG | Rent, deposit, utilities | Beds, check-in, check-out | Combined bill is correct |
-| 24–28 | Pilot | WhatsApp, subscriptions | Photo import, Hindi, onboarding | 5 to 10 owners using it |
-| 29–34 | Launch | Referrals, spin, load and security | Discovery, reviews, ads, offers | Both stores approve |
-| Later | Expand | Inventory, analytics | Languages, cities | Demand per city |
+| Weeks | Stage      | Person A                           | Person B                            | Exit check                 |
+| ----- | ---------- | ---------------------------------- | ----------------------------------- | -------------------------- |
+| 1–2   | Setup      | Repo, pipeline, server             | Interviews, designs, accounts       | `make ci` passes           |
+| 3–7   | Foundation | Login, roles, isolation, audit     | App shell, admin, setup, CSV import | OTP login works on staging |
+| 8–12  | Mess       | Skips, cutoffs, headcount, push    | Menu, extras, delivery, tickets     | Cook sees correct count    |
+| 13–18 | Money      | Ledger, invoices, Razorpay         | Payments, cash, reminders, reports  | Bills match ledger         |
+| 19–23 | PG         | Rent, deposit, utilities           | Beds, check-in, check-out           | Combined bill is correct   |
+| 24–28 | Pilot      | WhatsApp, subscriptions            | Photo import, Hindi, onboarding     | 5 to 10 owners using it    |
+| 29–34 | Launch     | Referrals, spin, load and security | Discovery, reviews, ads, offers     | Both stores approve        |
+| Later | Expand     | Inventory, analytics               | Languages, cities                   | Demand per city            |
 
 ## 9. Release checklist
 

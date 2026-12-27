@@ -45,10 +45,12 @@ describe('HealthScreen', () => {
 
   it('shows loading state while checking API health', () => {
     MOCK_GET_HEALTH.mockImplementation(() => new Promise(() => undefined));
-    const { getByTestId, getByText } = render_with_query_client(<HealthScreen />);
+    const { getByTestId: get_by_test_id, getByText: get_by_text } = render_with_query_client(
+      <HealthScreen />,
+    );
 
-    expect(getByText('MessMate')).toBeTruthy();
-    expect(getByTestId('health-loading')).toBeTruthy();
+    expect(get_by_text('MessMate')).toBeTruthy();
+    expect(get_by_test_id('health-loading')).toBeTruthy();
   });
 
   it('shows ok state when API returns healthy response', async () => {
@@ -61,12 +63,14 @@ describe('HealthScreen', () => {
       },
     });
 
-    const { getByTestId, getByText } = render_with_query_client(<HealthScreen />);
+    const { getByTestId: get_by_test_id, getByText: get_by_text } = render_with_query_client(
+      <HealthScreen />,
+    );
 
     await waitFor(() => {
-      expect(getByTestId('health-ok')).toBeTruthy();
+      expect(get_by_test_id('health-ok')).toBeTruthy();
     });
-    expect(getByText(/All services are healthy/i)).toBeTruthy();
+    expect(get_by_text(/All services are healthy/i)).toBeTruthy();
   });
 
   it('shows error state and retries when Retry button is pressed', async () => {
@@ -77,10 +81,11 @@ describe('HealthScreen', () => {
       request_id: 'req-123',
     });
 
-    const { getByTestId, getByLabelText } = render_with_query_client(<HealthScreen />);
+    const { getByTestId: get_by_test_id, getByLabelText: get_by_label_text } =
+      render_with_query_client(<HealthScreen />);
 
     await waitFor(() => {
-      expect(getByTestId('health-error')).toBeTruthy();
+      expect(get_by_test_id('health-error')).toBeTruthy();
     });
 
     MOCK_GET_HEALTH.mockResolvedValueOnce({
@@ -92,11 +97,11 @@ describe('HealthScreen', () => {
       },
     });
 
-    const retry_button = getByLabelText('Retry checking API health status');
+    const retry_button = get_by_label_text('Retry checking API health status');
     fireEvent.press(retry_button);
 
     await waitFor(() => {
-      expect(getByTestId('health-ok')).toBeTruthy();
+      expect(get_by_test_id('health-ok')).toBeTruthy();
     });
     expect(MOCK_GET_HEALTH).toHaveBeenCalledTimes(2);
   });

@@ -1,13 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  useColorScheme,
-} from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   FONT_SIZE,
@@ -94,17 +87,15 @@ export default function HealthScreen() {
               {t('health.ok')} ({t('health.status_ok')})
             </Text>
             <Text style={[STYLES.secondary_text, { color: palette.muted_text }]}>
-              {t('health.database_label')}: {ok_result.data.database} ·{' '}
-              {t('health.cache_label')}: {ok_result.data.cache}
+              {t('health.database_label')}: {ok_result.data.database} · {t('health.cache_label')}:{' '}
+              {ok_result.data.cache}
             </Text>
           </View>
         ) : null}
 
         {error_result ? (
           <View style={STYLES.state_stack} testID="health-error">
-            <Text style={[STYLES.status_text, { color: palette.error }]}>
-              {t('health.error')}
-            </Text>
+            <Text style={[STYLES.status_text, { color: palette.error }]}>{t('health.error')}</Text>
             <Text style={[STYLES.secondary_text, { color: palette.muted_text }]}>
               {error_result.code}: {error_result.message}
             </Text>
