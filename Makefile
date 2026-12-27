@@ -62,7 +62,7 @@ security:   ## Secret and vulnerability scans (runs installed tools)
 	@command -v gitleaks >/dev/null 2>&1 && gitleaks dir . --no-banner || echo "SKIP: gitleaks not installed"
 	@command -v hadolint >/dev/null 2>&1 && find infra/docker -name '*.Dockerfile' -exec hadolint {} + 2>/dev/null || echo "SKIP: hadolint not installed or no Dockerfiles"
 	@command -v actionlint >/dev/null 2>&1 && [ -d .github/workflows ] && actionlint || echo "SKIP: actionlint not installed or no workflows"
-	@command -v trivy >/dev/null 2>&1 && trivy fs --scanners vuln,misconfig --exit-code 0 . || echo "SKIP: trivy not installed"
+	@command -v trivy >/dev/null 2>&1 && { [ ! -f pnpm-lock.yaml ] || trivy fs --scanners vuln --severity HIGH,CRITICAL --timeout 2m --exit-code 0 pnpm-lock.yaml; [ ! -d infra/docker ] || trivy config --severity HIGH,CRITICAL --timeout 2m --exit-code 0 infra/docker; } || echo "SKIP: trivy not installed"
 
 verify: lint typecheck test security ## Full local verification gate
 

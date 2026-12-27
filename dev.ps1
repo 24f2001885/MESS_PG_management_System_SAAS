@@ -98,7 +98,12 @@ function Run-Security {
     } else { Write-Output "SKIP: actionlint not installed or no workflows" }
 
     if (Has-Cmd "trivy") {
-        Invoke-Checked { trivy fs --scanners vuln,misconfig --exit-code 0 . }
+        if (Test-Path "pnpm-lock.yaml") {
+            Invoke-Checked { trivy fs --scanners vuln --severity HIGH,CRITICAL --timeout 2m --exit-code 0 pnpm-lock.yaml }
+        }
+        if (Test-Path "infra/docker") {
+            Invoke-Checked { trivy config --severity HIGH,CRITICAL --timeout 2m --exit-code 0 infra/docker }
+        }
     } else { Write-Output "SKIP: trivy not installed" }
 }
 

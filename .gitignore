@@ -1,0 +1,44 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.keystore
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+
+# Node / pnpm / TypeScript
+node_modules/
+.pnpm-store/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Next.js (platform web) / Playwright
+.next/
+out/
+playwright-report/
+test-results/
+
+# Expo / React Native / Maestro
+.expo/
+.expo-shared/
+maestro-debug/
+
+# Optional Python tooling
+__pycache__/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# OS / Editor
+.DS_Store
+Thumbs.db
