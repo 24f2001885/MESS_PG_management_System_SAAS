@@ -68,7 +68,15 @@ export default [
           format: null,
         },
         {
-          selector: ['objectLiteralProperty', 'typeProperty'],
+          selector: ['objectLiteralProperty', 'objectLiteralMethod', 'typeProperty'],
+          format: null,
+        },
+        {
+          selector: 'method',
+          filter: {
+            regex: '^(onModuleInit|onModuleDestroy|onApplicationBootstrap|onApplicationShutdown)$',
+            match: true,
+          },
           format: null,
         },
         {
