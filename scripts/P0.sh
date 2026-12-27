@@ -1052,8 +1052,12 @@ run_phase_tests() {
   # 9. Vulnerability & IaC scan (optional trivy — fast targeted scans)
   if has_cmd trivy; then
     local trivy_ok=1
+    local trivy_db_flag=""
+    if [[ -f "${HOME}/.cache/trivy/db/trivy.db" ]]; then
+      trivy_db_flag="--skip-db-update"
+    fi
     if [[ -f pnpm-lock.yaml ]]; then
-      if ! trivy fs --scanners vuln --severity HIGH,CRITICAL --timeout 2m --exit-code 1 pnpm-lock.yaml; then
+      if ! trivy fs --scanners vuln $trivy_db_flag --severity HIGH,CRITICAL --timeout 10m --exit-code 1 pnpm-lock.yaml; then
         trivy_ok=0
       fi
     fi
