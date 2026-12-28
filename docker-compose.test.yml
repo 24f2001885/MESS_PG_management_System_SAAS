@@ -38,6 +38,10 @@ services:
       CONNECT_ON_BOOT: 'false'
       DATABASE_URL: postgresql://messmate_test:messmate_test_only@postgres:5432/messmate_test
       VALKEY_URL: redis://valkey:6379
+      OTP_PROVIDER: fake
+      STORAGE_PROVIDER: local
+      CSRF_SECRET: test-csrf-secret-only
+      OTP_HMAC_SECRET: test-otp-hmac-secret-only
     networks:
       - internal
 
