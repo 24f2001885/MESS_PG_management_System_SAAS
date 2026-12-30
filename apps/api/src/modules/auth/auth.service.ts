@@ -1,5 +1,5 @@
 import { Injectable, UnauthorizedException, HttpException, HttpStatus } from '@nestjs/common';
-import { otp_code_schema, password_schema, phone_schema } from '@messmate/shared/schemas/p1';
+import { otp_code_schema, phone_schema } from '@messmate/shared/schemas/p1';
 import { z } from 'zod';
 import { PrismaService } from '../../database/prisma.service';
 import { ValkeyService } from '../../database/valkey.service';
