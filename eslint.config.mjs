@@ -8,6 +8,7 @@ export default [
       '**/dist/**',
       '**/build/**',
       '**/.next/**',
+      '**/next-env.d.ts',
       '**/.expo/**',
       '**/coverage/**',
       '**/playwright-report/**',

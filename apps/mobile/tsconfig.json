@@ -8,7 +8,7 @@
     "noEmit": true,
     "allowJs": false,
     "resolveJsonModule": true,
-    "types": ["jest"],
+    "types": ["jest", "node"],
     "paths": {
       "@/*": ["./src/*"]
     }
