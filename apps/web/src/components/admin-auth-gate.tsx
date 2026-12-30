@@ -112,7 +112,7 @@ export function AdminAuthGate({ children }: AdminAuthGateProps) {
               type="tel"
               name="phone"
               autoComplete="tel"
-              placeholder="+919000000001"
+              placeholder="+916394843151"
               value={phone}
               onChange={(e) => set_phone(e.target.value)}
               required

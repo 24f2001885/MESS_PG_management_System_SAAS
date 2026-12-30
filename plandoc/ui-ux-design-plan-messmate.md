@@ -73,7 +73,7 @@ Staff see only what their permissions allow.
 1. Choose language → enter phone → enter OTP.
 2. New user: enter name, accept the privacy notice, pick a role. Under 18: guardian consent step.
 3. **Owner:** business type → property and location → UPI → first plan or room → import or invite → 15-day trial starts.
-4. **Platform Admin (`A01 Sign-in` on web):** phone + password login (`POST /auth/password-sessions`). Non-production environments pre-seed `+919000000001` / `demo@123` (never seeded in production).
+4. **Platform Admin (`A01 Sign-in` on web):** phone + password login (`POST /auth/password-sessions`). Non-production environments pre-seed `+916394843151` and `+917987491495` / `demo@123` (never seeded in production).
 5. **Member:** open invite link or scan QR → confirm property and plan → join, or wait for approval.
 6. **Forgot password:** sign in by OTP → set a new password in Profile.
 7. **Errors:** wrong or expired OTP shows attempts left and a resend timer.

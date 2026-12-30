@@ -576,7 +576,7 @@ Base `/api/v1`. `B` = `/businesses/{business_id}`. Success: `{ "data": …, "met
 ## 6. Security Design
 
 - **OTP:** 6 digits, HMAC-SHA-256 hashed, 5-minute expiry, 5 attempts; 3 sends per phone per 15 minutes, plus IP limits.
-- **Passwords:** Argon2id (19 MiB, 2 iterations, parallelism 1), minimum 10 characters when setting/updating a user password (`PATCH /users/me`); `POST /auth/password-sessions` accepts `min(1).max(128)` for hash verification. Non-production seed (`apps/api/src/cli/seed.ts`) idempotently pre-seeds demo Platform Admin `+919000000001` with password `demo@123` (skipped when `NODE_ENV=production`).
+- **Passwords:** Argon2id (19 MiB, 2 iterations, parallelism 1), minimum 10 characters when setting/updating a user password (`PATCH /users/me`); `POST /auth/password-sessions` accepts `min(1).max(128)` for hash verification. Non-production seed (`apps/api/src/cli/seed.ts`) idempotently pre-seeds demo Platform Admins `+916394843151` and `+917987491495` with password `demo@123` (skipped when `NODE_ENV=production`).
 - **Tokens:** access JWT (EdDSA, 15 minutes); opaque refresh token (30 days), rotated on use. Reuse of an old token revokes the whole family.
 - **Storage:** mobile app uses Expo SecureStore. Web (Admin & owner subscription checkout only) uses `HttpOnly`, `Secure`, `SameSite=Lax` cookies.
 - **CSRF:** for web cookie requests, check `Origin` and a signed double-submit token in `X-CSRF-Token`. Bearer-token requests from the mobile app do not need it.
@@ -705,7 +705,7 @@ corepack enable && pnpm install
 cp .env.example .env
 docker compose up -d postgres valkey
 pnpm db:migrate
-pnpm --filter @messmate/api db:seed   # non-production only: seeds demo Platform Admin (+919000000001 / demo@123)
+pnpm --filter @messmate/api db:seed   # non-production only: seeds demo Platform Admins (+916394843151, +917987491495 / demo@123)
 docker compose up -d api worker web
 pnpm --filter mobile start
 

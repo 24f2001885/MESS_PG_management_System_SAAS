@@ -22,7 +22,7 @@ test.describe('Platform web admin panel', () => {
             refresh_token: 'ref-1',
             user: {
               id: 'adm-1',
-              phone: '+919000000001',
+              phone: '+916394843151',
               full_name: 'Platform Admin',
               is_platform_admin: true,
             },
@@ -35,7 +35,7 @@ test.describe('Platform web admin panel', () => {
     await expect(page.getByRole('heading', { name: 'Admin Sign-in' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Admin Control Panel' })).toHaveCount(0);
 
-    await page.getByLabel('Phone number').fill('+919000000001');
+    await page.getByLabel('Phone number').fill('+916394843151');
     await page.getByLabel('Password').fill('demo@123');
     await page.getByRole('button', { name: 'Sign in as Admin' }).click();
 
@@ -51,7 +51,7 @@ test.describe('Platform web admin panel', () => {
           data: {
             user: {
               id: 'adm-1',
-              phone: '+919000000001',
+              phone: '+916394843151',
               full_name: 'Platform Admin',
               is_platform_admin: true,
             },
@@ -126,7 +126,7 @@ test.describe('Platform web admin panel', () => {
           data: {
             user: {
               id: 'adm-1',
-              phone: '+919000000001',
+              phone: '+916394843151',
               full_name: 'Platform Admin',
               is_platform_admin: true,
             },

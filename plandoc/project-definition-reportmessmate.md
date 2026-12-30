@@ -74,7 +74,7 @@ Parents of members under 18 give consent and may receive bills.
 - Verify owners and listings; manage plans, trials, suspensions and refunds.
 - Moderate reviews and ads; review referral fraud flags.
 - Audit log of every admin action. Support access to owner data is logged and time-limited.
-- Non-production environments pre-seed an idempotent demo Platform Admin account (`+919000000001`, password `demo@123`) for local/staging admin login; never seeded in production.
+- Non-production environments pre-seed idempotent demo Platform Admin accounts (`+916394843151` and `+917987491495`, password `demo@123`) for local/staging admin login; never seeded in production.
 
 ### 5.2 Authentication & Role Access
 
@@ -262,7 +262,7 @@ Android and iOS apps (for all mess/PG work), the WhatsApp assistant, and a minim
 - Owner subscriptions are digital. **Plan:** sell them on the MessMate subscription web page; the mobile apps only let owners sign in and use what they bought, with no buy button or link prompting purchase.
 - **iOS risk:** Apple's exemption for companion apps lists specific service types, and reviewers have read it narrowly. Keep Apple In-App Purchase as a fallback and budget its commission.
 - Google Play offers alternative billing in India at 4 points below its normal service fee, so selling inside the app still carries a fee.
-- Both apps need in-app account deletion, a privacy policy URL (hosted on the minimal web app), data-safety declarations and a demo login for reviewers (non-production builds pre-seed Platform Admin `+919000000001` / `demo@123`; production never seeds demo credentials). Ask for location and camera only when used; iOS ad tracking needs permission.
+- Both apps need in-app account deletion, a privacy policy URL (hosted on the minimal web app), data-safety declarations and a demo login for reviewers (non-production builds pre-seed Platform Admins `+916394843151` and `+917987491495` / `demo@123`; production never seeds demo credentials). Ask for location and camera only when used; iOS ad tracking needs permission.
 - Publish from an organisation account on both stores.
 
 ### 9.3 Cost note
