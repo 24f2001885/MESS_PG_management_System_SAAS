@@ -3,10 +3,12 @@ name: CI
 on:
   push:
     branches:
-      - 'p0*'
+      - main
+      - 'p[0-6]*'
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
