@@ -16,7 +16,7 @@ export class ValkeyService implements OnModuleDestroy {
       enableOfflineQueue: false,
     });
     this.client.on('error', () => {
-      // Errors are surfaced cleanly through check_cache() and health status.
+      // Errors are surfaced cleanly through check_cache() and rate limiters.
     });
   }
 
@@ -28,16 +28,21 @@ export class ValkeyService implements OnModuleDestroy {
     }
   }
 
+  async get_connected_client(): Promise<Redis> {
+    if (this.client.status === 'wait') {
+      await this.client.connect();
+    }
+    return this.client;
+  }
+
   async check_cache(): Promise<boolean> {
     let timer: NodeJS.Timeout | undefined;
     try {
-      if (this.client.status === 'wait') {
-        await this.client.connect();
-      }
+      const client = await this.get_connected_client();
       const timeout_promise = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('cache_timeout')), HEALTH_TIMEOUT_MS);
       });
-      const reply = await Promise.race([this.client.ping(), timeout_promise]);
+      const reply = await Promise.race([client.ping(), timeout_promise]);
       return reply === 'PONG';
     } catch {
       return false;

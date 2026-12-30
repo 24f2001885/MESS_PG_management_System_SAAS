@@ -44,6 +44,10 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-messmate}:${POSTGRES_PASSWORD:-change_me}@postgres:5432/${POSTGRES_DB:-messmate}
       VALKEY_URL: redis://valkey:6379
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      OTP_PROVIDER: ${OTP_PROVIDER:-fake}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+      CSRF_SECRET: ${CSRF_SECRET:-local-dev-csrf-secret-change-in-prod}
+      OTP_HMAC_SECRET: ${OTP_HMAC_SECRET:-local-dev-otp-hmac-secret-change-in-prod}
     command:
       [
         'sh',

@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import express from 'express';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
@@ -8,6 +9,7 @@ import { request_id_middleware } from './common/middleware/request-id.middleware
 import { load_env, parse_cors_origins } from './config/env.schema';
 
 export function configure_app(app: INestApplication, cors_origins: string[] = []): void {
+  app.use(express.raw({ type: ['text/csv', 'application/csv'], limit: '5mb' }));
   app.use(request_id_middleware);
   app.setGlobalPrefix('api/v1');
   app.useGlobalFilters(new HttpExceptionFilter());
