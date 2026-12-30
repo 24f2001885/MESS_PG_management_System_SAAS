@@ -5,5 +5,5 @@
     "rootDir": "./src",
     "declaration": true
   },
-  "include": ["src/types/**/*.ts", "src/money/**/*.ts"]
+  "include": ["src/types/**/*.ts", "src/money/**/*.ts", "src/schemas/**/*.ts"]
 }

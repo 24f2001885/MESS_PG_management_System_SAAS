@@ -8,6 +8,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   slug: 'messmate',
   version: '0.1.0',
   scheme: APP_SCHEME,
+  platforms: ['ios', 'android'],
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
   newArchEnabled: true,

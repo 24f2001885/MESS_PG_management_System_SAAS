@@ -1,7 +1,13 @@
 import { Module } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
 import type { RequestWithId } from './common/middleware/request-id.middleware';
+import { AdminModule } from './modules/admin/admin.module';
+import { AuthModule } from './modules/auth/auth.module';
+import { BusinessesModule } from './modules/businesses/businesses.module';
 import { HealthModule } from './modules/health/health.module';
+import { ImportsModule } from './modules/imports/imports.module';
+import { MembersModule } from './modules/members/members.module';
+import { UsersModule } from './modules/users/users.module';
 
 @Module({
   imports: [
@@ -22,6 +28,12 @@ import { HealthModule } from './modules/health/health.module';
       },
     }),
     HealthModule,
+    AuthModule,
+    UsersModule,
+    BusinessesModule,
+    MembersModule,
+    ImportsModule,
+    AdminModule,
   ],
 })
 export class AppModule {}

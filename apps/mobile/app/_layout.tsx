@@ -1,10 +1,11 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useColorScheme } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { get_color_palette } from '@messmate/shared/design-tokens/tokens';
+import { bind_query_client, use_session_store } from '@/store/session';
 import '@/i18n';
 
 export default function RootLayout() {
@@ -23,6 +24,11 @@ export default function RootLayout() {
       }),
     [],
   );
+
+  useEffect(() => {
+    bind_query_client(query_client);
+    void use_session_store.getState().restore();
+  }, [query_client]);
 
   return (
     <SafeAreaProvider>

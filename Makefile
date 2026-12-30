@@ -2,7 +2,7 @@
 COMPOSE := docker compose
 TEST    := docker compose -f docker-compose.test.yml
 
-.PHONY: help setup up down logs migrate seed mobile web lint format typecheck test api-test e2e security verify ci status
+.PHONY: help setup up down logs migrate seed mobile web lint format fix check-fix typecheck test api-test e2e security verify ci status
 
 help:       ## List commands
 	@grep -E '^[a-z0-9-]+:.*##' Makefile | sed 's/:.*## / - /'
@@ -45,8 +45,49 @@ format:     ## Fix style and formatting
 	pnpm prettier --write .
 	@if [ -n "$$(git ls-files '*.py')" ]; then ruff check --fix . && ruff format .; fi
 
-typecheck:  ## Check TypeScript types across all workspaces
-	pnpm -r typecheck
+typecheck:  ## Check TypeScript types across all workspaces (with Prisma generate + shared build)
+	pnpm --filter @messmate/api db:generate
+	pnpm typecheck
+
+fix:        ## Auto-fix lint, formatting, Prisma client, and shared package build
+	pnpm eslint . --fix
+	pnpm prettier --write .
+	@if [ -n "$$(git ls-files '*.py')" ]; then ruff check --fix . && ruff format .; fi
+	pnpm --filter @messmate/api db:generate
+	pnpm --filter @messmate/shared build
+
+check-fix:  ## Check lint/format/typecheck; auto-fix what can be fixed safely, then re-check
+	@status=0; \
+	echo "==> Checking ESLint..."; \
+	if ! pnpm eslint . --max-warnings=0; then \
+		echo "==> Auto-fixing ESLint issues..."; \
+		pnpm eslint . --fix || true; \
+		pnpm eslint . --max-warnings=0 || status=1; \
+	fi; \
+	echo "==> Checking Prettier formatting..."; \
+	if ! pnpm prettier --check .; then \
+		echo "==> Auto-formatting with Prettier..."; \
+		pnpm prettier --write . || status=1; \
+	fi; \
+	if [ -n "$$(git ls-files '*.py')" ]; then \
+		echo "==> Checking Python (ruff)..."; \
+		if ! (ruff check . && ruff format --check .); then \
+			ruff check --fix . || true; ruff format . || true; \
+			(ruff check . && ruff format --check .) || status=1; \
+		fi; \
+	fi; \
+	echo "==> Checking TypeScript (typecheck)..."; \
+	if ! pnpm typecheck; then \
+		echo "==> Regenerating Prisma client & rebuilding @messmate/shared, then re-checking..."; \
+		pnpm --filter @messmate/api db:generate && pnpm --filter @messmate/shared build || true; \
+		pnpm typecheck || status=1; \
+	fi; \
+	if [ $$status -ne 0 ]; then \
+		echo ""; \
+		echo "Remaining errors above require manual fixes."; \
+		exit $$status; \
+	fi; \
+	echo "All checks passed."
 
 test:       ## Unit and API tests in offline Docker network
 	$(TEST) build

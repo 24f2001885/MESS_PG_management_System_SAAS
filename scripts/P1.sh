@@ -782,14 +782,20 @@ submit_branch() {
     info "Working tree clean; pushing existing commits on '$current_branch'."
   fi
 
-  git fetch --prune origin
+  git fetch --prune origin || die "Cannot reach 'origin' (check internet/DNS). Then run Submit again."
   if has_ref "refs/remotes/origin/$current_branch"; then
     info "Pulling latest updates from origin/$current_branch (rebase)..."
-    git pull --rebase origin "$current_branch" || die "Rebase conflict. Resolve it, then run Submit again."
+    if ! git pull --rebase origin "$current_branch"; then
+      if [[ -d .git/rebase-merge || -d .git/rebase-apply ]]; then
+        die "Rebase conflict. Resolve it, then run Submit again."
+      else
+        die "Pull failed (check internet/DNS). Then run Submit again."
+      fi
+    fi
   fi
 
   info "Pushing '$current_branch' to origin/$current_branch..."
-  git push -u origin "$current_branch"
+  git push -u origin "$current_branch" || die "Push failed (check internet/DNS or remote permissions)."
   ok "Submitted '$current_branch' to GitHub."
 
   local repo_url

@@ -20,7 +20,7 @@ repos:
   - repo: https://github.com/hadolint/hadolint
     rev: v2.12.0
     hooks:
-      - id: hadolint-docker
+      - id: hadolint
         files: \.Dockerfile$
 
   - repo: https://github.com/rhysd/actionlint

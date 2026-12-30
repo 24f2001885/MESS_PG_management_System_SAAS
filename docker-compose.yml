@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
       POSTGRES_DB: ${POSTGRES_DB:-messmate}
     ports:
-      - '5432:5432'
+      - '5433:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -44,11 +44,15 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-messmate}:${POSTGRES_PASSWORD:-change_me}@postgres:5432/${POSTGRES_DB:-messmate}
       VALKEY_URL: redis://valkey:6379
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      OTP_PROVIDER: ${OTP_PROVIDER:-fake}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+      CSRF_SECRET: ${CSRF_SECRET:-local-dev-csrf-secret-change-in-prod}
+      OTP_HMAC_SECRET: ${OTP_HMAC_SECRET:-local-dev-otp-hmac-secret-change-in-prod}
     command:
       [
         'sh',
         '-c',
-        'cd /app/apps/api && ./node_modules/.bin/prisma migrate deploy && cd /app && node apps/api/dist/main.js',
+        'cd /app/apps/api && ./node_modules/.bin/prisma migrate deploy && node dist/cli/seed.js && cd /app && node apps/api/dist/main.js',
       ]
     ports:
       - '${API_PORT:-4000}:4000'

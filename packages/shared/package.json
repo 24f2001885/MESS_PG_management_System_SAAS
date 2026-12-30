@@ -9,6 +9,9 @@
       ],
       "money/*": [
         "./dist/money/*.d.ts"
+      ],
+      "schemas/*": [
+        "./dist/schemas/*.d.ts"
       ]
     }
   },
@@ -21,13 +24,17 @@
       "types": "./dist/money/*.d.ts",
       "default": "./dist/money/*.js"
     },
+    "./schemas/*": {
+      "types": "./dist/schemas/*.d.ts",
+      "default": "./dist/schemas/*.js"
+    },
     "./design-tokens/*": "./src/design-tokens/*.ts",
     "./locales/*": "./src/locales/*"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test tests/paise.test.cjs"
+    "test": "node --test tests/*.test.cjs"
   },
   "dependencies": {
     "zod": "^3.25.0"

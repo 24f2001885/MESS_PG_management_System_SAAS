@@ -11,6 +11,14 @@ jest.mock('@/api/client', () => ({
   get_health: jest.fn(),
 }));
 
+jest.mock('expo-router', () => ({
+  useRouter: () => ({
+    push: jest.fn(),
+    replace: jest.fn(),
+    back: jest.fn(),
+  }),
+}));
+
 const MOCK_GET_HEALTH = api_client.get_health as jest.MockedFunction<typeof api_client.get_health>;
 
 function render_with_query_client(ui: React.ReactElement) {
@@ -43,9 +51,9 @@ describe('HealthScreen', () => {
     await i18n.changeLanguage('en');
   });
 
-  it('shows loading state while checking API health', () => {
+  it('shows loading state while checking API health', async () => {
     MOCK_GET_HEALTH.mockImplementation(() => new Promise(() => undefined));
-    const { getByTestId: get_by_test_id, getByText: get_by_text } = render_with_query_client(
+    const { getByTestId: get_by_test_id, getByText: get_by_text } = await render_with_query_client(
       <HealthScreen />,
     );
 
@@ -63,7 +71,7 @@ describe('HealthScreen', () => {
       },
     });
 
-    const { getByTestId: get_by_test_id, getByText: get_by_text } = render_with_query_client(
+    const { getByTestId: get_by_test_id, getByText: get_by_text } = await render_with_query_client(
       <HealthScreen />,
     );
 
@@ -82,7 +90,7 @@ describe('HealthScreen', () => {
     });
 
     const { getByTestId: get_by_test_id, getByLabelText: get_by_label_text } =
-      render_with_query_client(<HealthScreen />);
+      await render_with_query_client(<HealthScreen />);
 
     await waitFor(() => {
       expect(get_by_test_id('health-error')).toBeTruthy();

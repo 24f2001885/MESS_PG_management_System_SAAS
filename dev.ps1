@@ -46,7 +46,9 @@ MessMate Windows shortcuts (.\dev.ps1 <task>):
   web        - Start Next.js (platform-only: admin, discovery, plans/legal)
   lint       - Check ESLint and Prettier
   format     - Auto-fix ESLint and Prettier
-  typecheck  - Run TypeScript checks across all workspaces
+  fix        - Auto-fix lint, formatting, Prisma client, and shared build
+  check-fix  - Check lint/format/typecheck; auto-fix safe issues, then re-check
+  typecheck  - Run TypeScript checks across all workspaces (with Prisma generate)
   test       - Unit and API tests in offline Docker network
   api-test   - API smoke tests with Hurl (API must be running)
   e2e        - Platform web Playwright journeys (admin/discovery/pricing only)
@@ -67,7 +69,55 @@ function Run-Lint {
 }
 
 function Run-Typecheck {
-    Invoke-Checked { pnpm -r typecheck }
+    Invoke-Checked { pnpm --filter @messmate/api db:generate }
+    Invoke-Checked { pnpm typecheck }
+}
+
+function Run-Fix {
+    Invoke-Checked { pnpm eslint . --fix }
+    Invoke-Checked { pnpm prettier --write . }
+    if ((Has-Cmd "ruff") -and (git ls-files '*.py')) {
+        Invoke-Checked { ruff check --fix . }
+        Invoke-Checked { ruff format . }
+    }
+    Invoke-Checked { pnpm --filter @messmate/api db:generate }
+    Invoke-Checked { pnpm --filter @messmate/shared build }
+}
+
+function Run-CheckFix {
+    $failed = $false
+    Write-Output "==> Checking ESLint..."
+    pnpm eslint . --max-warnings=0
+    if ($LASTEXITCODE -ne 0) {
+        Write-Output "==> Auto-fixing ESLint issues..."
+        pnpm eslint . --fix | Out-Host
+        pnpm eslint . --max-warnings=0
+        if ($LASTEXITCODE -ne 0) { $failed = $true }
+    }
+
+    Write-Output "==> Checking Prettier formatting..."
+    pnpm prettier --check .
+    if ($LASTEXITCODE -ne 0) {
+        Write-Output "==> Auto-formatting with Prettier..."
+        pnpm prettier --write .
+        if ($LASTEXITCODE -ne 0) { $failed = $true }
+    }
+
+    Write-Output "==> Checking TypeScript (typecheck)..."
+    pnpm typecheck
+    if ($LASTEXITCODE -ne 0) {
+        Write-Output "==> Regenerating Prisma client & rebuilding @messmate/shared, then re-checking..."
+        pnpm --filter @messmate/api db:generate | Out-Host
+        pnpm --filter @messmate/shared build | Out-Host
+        pnpm typecheck
+        if ($LASTEXITCODE -ne 0) { $failed = $true }
+    }
+
+    if ($failed) {
+        Write-Output "`nRemaining errors above require manual fixes."
+        exit 1
+    }
+    Write-Output "All checks passed."
 }
 
 function Run-Test {
@@ -137,6 +187,8 @@ try {
                 Invoke-Checked { ruff format . }
             }
         }
+        "fix"       { Run-Fix }
+        "check-fix" { Run-CheckFix }
         "typecheck" { Run-Typecheck }
         "test"      { Run-Test }
         "api-test"  {

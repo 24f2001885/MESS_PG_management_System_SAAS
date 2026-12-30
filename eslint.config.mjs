@@ -8,6 +8,7 @@ export default [
       '**/dist/**',
       '**/build/**',
       '**/.next/**',
+      '**/next-env.d.ts',
       '**/.expo/**',
       '**/coverage/**',
       '**/playwright-report/**',
@@ -74,7 +75,8 @@ export default [
         {
           selector: 'method',
           filter: {
-            regex: '^(onModuleInit|onModuleDestroy|onApplicationBootstrap|onApplicationShutdown)$',
+            regex:
+              '^(onModuleInit|onModuleDestroy|onApplicationBootstrap|onApplicationShutdown|canActivate)$',
             match: true,
           },
           format: null,

@@ -75,21 +75,21 @@ Planned configs (seeded by `scripts/P0.sh`): `tsconfig.base.json`, `eslint.confi
 
 ## 4. Docker Compose & Database (PostgreSQL 17 + PostGIS, Valkey 8, Prisma)
 
-| Task                        | Command                                                                        |
-| --------------------------- | ------------------------------------------------------------------------------ |
-| Validate compose config     | `docker compose config -q`                                                     |
-| Start dev stack             | `make up` (`postgres`, `valkey`, migrate, `api`, `worker`, `web`)              |
-| Stop dev stack              | `make down`                                                                    |
-| Follow API & worker logs    | `make logs`                                                                    |
-| Check API health            | `curl http://localhost:4000/api/v1/health`                                     |
-| Check platform web          | `curl -I http://localhost:3000`                                                |
-| Validate Prisma schema      | `pnpm --filter @messmate/api exec prisma validate`                             |
-| Generate Prisma client      | `pnpm db:generate`                                                             |
-| Apply migrations            | `make migrate` _(or `pnpm --filter @messmate/api exec prisma migrate deploy`)_ |
-| Seed database               | `make seed`                                                                    |
-| Open Postgres shell         | `docker compose exec postgres psql -U messmate -d messmate`                    |
-| Open Valkey shell           | `docker compose exec valkey valkey-cli ping`                                   |
-| Simulate DB down (P0 check) | `docker compose stop postgres` _(confirm `/api/v1/health` returns `503`)_      |
+| Task                        | Command                                                                                                                       |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Validate compose config     | `docker compose config -q`                                                                                                    |
+| Start dev stack             | `make up` (`postgres`, `valkey`, migrate, `api`, `worker`, `web`)                                                             |
+| Stop dev stack              | `make down`                                                                                                                   |
+| Follow API & worker logs    | `make logs`                                                                                                                   |
+| Check API health            | `curl http://localhost:4000/api/v1/health`                                                                                    |
+| Check platform web          | `curl -I http://localhost:3000`                                                                                               |
+| Validate Prisma schema      | `pnpm --filter @messmate/api exec prisma validate`                                                                            |
+| Generate Prisma client      | `pnpm db:generate`                                                                                                            |
+| Apply migrations            | `make migrate` _(or `pnpm --filter @messmate/api exec prisma migrate deploy`)_                                                |
+| Seed database               | `make seed` _(or `pnpm --filter @messmate/api db:seed` — non-prod demo admins `+916394843151`, `+917987491495` / `demo@123`)_ |
+| Open Postgres shell         | `docker compose exec postgres psql -U messmate -d messmate`                                                                   |
+| Open Valkey shell           | `docker compose exec valkey valkey-cli ping`                                                                                  |
+| Simulate DB down (P0 check) | `docker compose stop postgres` _(confirm `/api/v1/health` returns `503`)_                                                     |
 
 ---
 

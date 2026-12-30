@@ -8,7 +8,7 @@
     "allowJs": true,
     "noEmit": true,
     "incremental": true,
-    "jsx": "react-jsx",
+    "jsx": "preserve",
     "types": ["node"],
     "plugins": [
       {
@@ -18,7 +18,8 @@
     "paths": {
       "@/*": ["./src/*"],
       "react": ["./node_modules/@types/react"]
-    }
+    },
+    "isolatedModules": true
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
   "exclude": ["node_modules"]

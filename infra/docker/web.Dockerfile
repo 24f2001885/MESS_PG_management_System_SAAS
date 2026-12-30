@@ -11,12 +11,13 @@ FROM base AS deps
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/
 COPY apps/web/package.json apps/web/
-RUN pnpm install --frozen-lockfile --filter @messmate/web...
+RUN pnpm install --frozen-lockfile --filter @messmate/shared... --filter @messmate/web...
 
 FROM deps AS build
 COPY packages/shared packages/shared
 COPY apps/web apps/web
-RUN pnpm --filter @messmate/shared build \
+RUN mkdir -p apps/web/public \
+    && pnpm --filter @messmate/shared build \
     && pnpm --filter @messmate/web build
 
 FROM node:24-slim AS runtime
