@@ -47,3 +47,6 @@ CVE-2026-140240 exp:2027-03-01
 CVE-2026-140244 exp:2027-03-01
 CVE-2026-140246 exp:2027-03-01
 CVE-2026-140247 exp:2027-03-01
+
+# node-forge (1.4.6 via Expo CLI / @react-native/dev-middleware)
+CVE-2026-159117 exp:2027-03-01
