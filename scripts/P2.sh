@@ -1,77 +1,58 @@
 #!/usr/bin/env bash
-# P2.sh - MessMate, Phase 2: mess operations
-# Usage:  bash scripts/P2.sh init   (run ONCE by one person)
-#         bash scripts/P2.sh        (menu: Abhishek / Harshlata / Integration)
+# P2.sh - MessMate Phase 2: Mess operations, kitchen, delivery, push, tickets & notices
+# Aligned with PDR 1.3, TDR 1.3, UI/UX Plan 1.2 & Master Blueprint 1.2
+# (Mobile app for all mess/PG ops; minimal Next.js web ONLY for Platform Admin,
+#  public read-only Discovery, Owner Subscription Checkout & Legal pages.)
+#
+# Usage:
+#   bash scripts/P2.sh                               # Interactive menu
+#   bash scripts/P2.sh init                          # One-time instructions to add P2.sh to main
+#   bash scripts/P2.sh abhishek                      # Seed/switch backend API, Prisma, Worker & tests
+#   bash scripts/P2.sh harshlata                     # Seed/switch mobile, platform web admin A09 & tests
+#   bash scripts/P2.sh test [--skip-docker]          # Run phase quality, security & Docker gates
+#   bash scripts/P2.sh submit ["type(scope): msg"]   # Gate, commit & push current branch to GitHub
+#   bash scripts/P2.sh integrate [--push]            # Pull from GitHub, merge into p2, test & PR
+#   bash scripts/P2.sh status                        # Branch sync, SEED_PENDING & dev tools check
 set -euo pipefail
 
+PHASE="P2"
+PHASE_TAG="v0.3.0-p2"
+BRANCH_MAIN="main"
+BRANCH_ABHISHEK="p2_abhishek"
+BRANCH_HARSHLATA="p2_harshlata"
+BRANCH_INTEGRATION="p2"
 FILES=()
-die() { echo "ERROR: $*" >&2; exit 1; }
+TEST_PASS=0
+TEST_FAIL=0
+TEST_SKIP=0
 
-git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "Run this inside your git repository."
-cd "$(git rev-parse --show-toplevel)"
+# ---------------------------------------------------------------- helpers
+die()  { echo "ERROR: $*" >&2; exit 1; }
+info() { echo "[INFO] $*"; }
+warn() { echo "[WARN] $*" >&2; }
+ok()   { echo "[PASS] $*"; }
+step() { printf '\n==> %s\n' "$*"; }
 
-if [[ "${1:-}" == "init" ]]; then
-  cat <<'EOF'
-After P1 is merged, run these ONCE, then tell your partner:
-  git checkout main && git pull
-  git add scripts/P2.sh
-  git commit -m "chore(repo): add P2 seed script"
-  git push origin main
-EOF
-  exit 0
-fi
+has_cmd() { command -v "$1" >/dev/null 2>&1; }
+has_ref() { git rev-parse --verify -q "$1" >/dev/null 2>&1; }
 
-git remote get-url origin >/dev/null 2>&1 || die "No 'origin' remote."
-[[ -z "$(git status --porcelain)" ]] || die "Uncommitted changes. Commit or stash first (new script? run: bash scripts/P2.sh init)."
-echo "Fetching origin..."
-git fetch --prune origin
-has_ref() { git rev-parse --verify -q "$1" >/dev/null; }
-has_ref origin/main || die "origin/main not found."
-for f in apps/api/app/modules/auth/service.py apps/mobile/src/api/http.ts; do
-  git cat-file -e "origin/main:$f" 2>/dev/null || die "P1 is not merged into main (missing $f)."
-done
-if git grep -q "SEED_PENDING" origin/main -- . ':!scripts'; then
-  die "main still has unfinished files (SEED_PENDING)."
-fi
-
-switch_to() {
-  local branch="$1"
-  if has_ref "refs/heads/$branch"; then
-    git checkout "$branch"
-    if has_ref "refs/remotes/origin/$branch"; then git merge --ff-only "origin/$branch"; fi
-  elif has_ref "refs/remotes/origin/$branch"; then
-    git checkout -b "$branch" "origin/$branch"
-  else
-    git checkout --no-track -b "$branch" origin/main
-  fi
-}
-
-# ---------------------------------------------------------------- seed writers
-# write <path> : content from stdin, never overwrites
-write() {
+# Writes stdin to a file. Never overwrites existing work.
+seed() {
   local path="$1"
   mkdir -p "$(dirname "$path")"
-  if [[ -e "$path" ]]; then cat >/dev/null; echo "  kept    $path"
-  else cat >"$path"; echo "  created $path"; fi
+  if [[ -e "$path" ]]; then
+    cat >/dev/null
+    echo "  kept    $path"
+  else
+    cat >"$path"
+    echo "  created $path"
+  fi
   FILES+=("$path")
 }
-# py|ts <path> <purpose> <prompt> <debug> <tests>
-py() {
-  write "$1" <<EOF
-"""
-SEED_PENDING
-FILE PURPOSE: $2
-PROMPT FOR LLM IMPLEMENTATION:
-$3
-DEBUGGING:
-# $4
-OFFLINE DOCKER TEST CASES:
-$5
-"""
-EOF
-}
-ts() {
-  write "$1" <<EOF
+
+# ts_seed <path> <purpose> <prompt> <debug> <tests>
+ts_seed() {
+  seed "$1" <<EOF
 /*
 SEED_PENDING
 FILE PURPOSE: $2
@@ -85,253 +66,862 @@ $5
 EOF
 }
 
+# sql_seed <path> <purpose> <prompt> <tests>
+sql_seed() {
+  seed "$1" <<EOF
+/*
+SEED_PENDING
+FILE PURPOSE: $2
+PROMPT FOR LLM IMPLEMENTATION:
+$3
+OFFLINE DOCKER TEST CASES:
+$4
+*/
+EOF
+}
+
+require_repo() {
+  git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "Run this inside your git repository."
+  cd "$(git rev-parse --show-toplevel)"
+}
+
+require_origin() {
+  git remote get-url origin >/dev/null 2>&1 || die "No 'origin' remote. Run: git remote add origin <url>"
+}
+
+require_clean_tree() {
+  if [[ -n "$(git status --porcelain)" ]]; then
+    die "You have uncommitted changes. Commit, stash, or choose Submit first (new script? run: bash scripts/P2.sh init)."
+  fi
+}
+
+fetch_origin() {
+  require_origin
+  info "Fetching latest refs from origin..."
+  git fetch --prune origin
+}
+
+ensure_origin_main() {
+  has_ref "refs/remotes/origin/$BRANCH_MAIN" || die "origin/$BRANCH_MAIN not found. Push '$BRANCH_MAIN' first."
+}
+
+ensure_p1_merged() {
+  local f
+  for f in \
+    apps/api/src/modules/auth/auth.service.ts \
+    apps/api/src/modules/businesses/businesses.service.ts \
+    apps/api/src/modules/members/members.service.ts \
+    apps/api/prisma/migrations/0002_identity_and_business/migration.sql \
+    apps/mobile/src/api/http.ts \
+    apps/web/src/app/admin/businesses/page.tsx; do
+    git cat-file -e "origin/$BRANCH_MAIN:$f" 2>/dev/null \
+      || die "P1 is not merged into origin/$BRANCH_MAIN yet (missing $f)."
+  done
+  if git grep -q "SEED_PENDING" "origin/$BRANCH_MAIN" -- . ':!scripts' ':!plandoc'; then
+    die "origin/$BRANCH_MAIN still has unfinished P1 files (SEED_PENDING)."
+  fi
+}
+
+switch_to_branch() {
+  local branch="$1"
+  if has_ref "refs/heads/$branch"; then
+    git switch "$branch"
+    if has_ref "refs/remotes/origin/$branch"; then
+      info "Syncing '$branch' with origin/$branch..."
+      git merge --ff-only "origin/$branch" || warn "Local '$branch' diverged from origin/$branch; pull/rebase before pushing."
+    fi
+  elif has_ref "refs/remotes/origin/$branch"; then
+    git switch -c "$branch" --track "origin/$branch"
+  else
+    git switch --no-track -c "$branch" "origin/$BRANCH_MAIN"
+  fi
+}
+
+origin_https_url() {
+  local url
+  url="$(git remote get-url origin)"
+  url="${url%.git}"
+  if [[ "$url" =~ ^git@([^:]+):(.+)$ ]]; then
+    url="https://${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+  fi
+  echo "$url"
+}
+
+init_script() {
+  cat <<'EOF'
+Run these commands ONCE on main after P1 is merged, then tell your partner:
+  git switch main && git pull --ff-only origin main
+  git add scripts/P2.sh
+  git commit -m "chore(repo): upgrade P2 workflow script to TypeScript/NestJS/Expo stack"
+  git push origin main
+EOF
+}
+
+# ---------------------------------------------------------------- P2 contract
 contract() {
   cat <<'EOF'
 
 ================ P2 CONTRACT (both follow) ================
-Base /api/v1. Same envelope, auth and roles as P1.  B = /businesses/{bid}
-GET|POST B/meal-plans {name,meal_types,monthly_price_paise,skip_credit_paise,min_skip_days,extra_price_paise}
-POST B/plan-subscriptions {membership_id,meal_plan_id,starts_on}
-PUT B/properties/{pid}/meal-cutoffs {cutoffs:[{meal_type,cutoff_time,day_offset}]}
-GET|PUT B/properties/{pid}/menus  (?from&to | {menu_date,meal_type,items})
-GET /memberships/{mid}/meals?from&to -> [{date,meal_type,items,skip_id,cutoff_at,closed,extra_price_paise,extra_orders}]
-POST /memberships/{mid}/meal-skips {dates,meal_types} -> {accepted,rejected:[{date,meal_type,code}]}
-DELETE /memberships/{mid}/meal-skips/{id}
-POST /memberships/{mid}/extra-orders {meal_date,meal_type,quantity}
-DELETE /memberships/{mid}/extra-orders/{id}   (new; missing from TDR)
-POST B/meal-closures {property_id,closed_on,meal_type,reason?}
-GET B/kitchen-counts?property_id&date&meal_type -> {regular,skipped,extra,total}
-GET B/deliveries (same query) | PATCH B/deliveries/{id} {delivered:true}
-POST /users/me/device-tokens {token,platform}
-POST|GET /tickets {business_id?,category,subject,body}
-POST /tickets/{id}/messages {body,s3_key?} | PATCH /tickets/{id} {status}
-GET|POST B/notices {property_id,title,body}
-meal_type: breakfast|lunch|dinner. Dates are Asia/Kolkata. Money in paise.
-cutoff_at = (meal_date + day_offset days) at cutoff_time IST; skip allowed only if now < cutoff_at.
-total = regular - skipped + extra (0 if closed).
-Ticket: open -> acknowledged -> resolved -> closed; creator may reopen resolved.
-Error codes: CUTOFF_PASSED, MEAL_CLOSED, ALREADY_SKIPPED
-Push data: {"screen":"ticket"|"menu"|"notice","id":"..."}
+Base /api/v1. Same envelope, auth, CSRF and roles as P1.  B = /businesses/{business_id}
+GET|POST B/meal-plans                          {name, meal_types, monthly_price_paise, skip_credit_paise, min_skip_days, extra_price_paise}
+POST     B/plan-subscriptions                  {membership_id, meal_plan_id, starts_on}
+PUT      B/properties/{pid}/meal-cutoffs       {cutoffs: [{meal_type, cutoff_time, day_offset}]}
+GET|PUT  B/properties/{pid}/menus              (?from&to | {menu_date, meal_type, items})
+GET      /memberships/{mid}/meals?from&to      -> [{date, meal_type, items, skip_id, cutoff_at, closed, extra_price_paise, extra_orders}]
+POST     /memberships/{mid}/meal-skips         {dates, meal_types} -> {accepted, rejected: [{date, meal_type, code}]}
+DELETE   /memberships/{mid}/meal-skips/{id}
+POST     /memberships/{mid}/extra-orders       {meal_date, meal_type, quantity}
+DELETE   /memberships/{mid}/extra-orders/{id}
+POST     B/meal-closures                       {property_id, closed_on, meal_type, reason?}
+GET      B/kitchen-counts?property_id&date&meal_type -> {regular, skipped, extra, total}
+GET      B/deliveries?property_id&date&meal_type
+PATCH    B/deliveries/{id}                     {delivered: true}
+POST     /users/me/device-tokens               {token, platform}
+POST|GET /tickets                              {business_id?, category, subject, body}
+POST     /tickets/{id}/messages                {body, s3_key?}
+PATCH    /tickets/{id}                         {status}
+GET|POST B/notices                             {property_id, title, body}
+
+Rules:
+- meal_type: breakfast | lunch | dinner. Dates in Asia/Kolkata. Money in paise (BigInt / integer).
+- cutoff_at = (meal_date + day_offset days) at cutoff_time IST; skip/cancel allowed only if now < cutoff_at.
+- total = regular - skipped + extra (0 if closed).
+- Ticket statuses: open -> acknowledged -> resolved -> closed; creator may reopen resolved.
+- Error codes: CUTOFF_PASSED, MEAL_CLOSED, ALREADY_SKIPPED.
+- Push data payload: {"screen": "ticket" | "menu" | "notice", "id": "..."}.
+- Platform Admin A09 support tickets live ONLY on apps/web (/admin/tickets), NEVER in apps/mobile.
 ===========================================================
 EOF
 }
 
-# ---------------------------------------------------------------- Abhishek
+project_info() {
+  cat <<'EOF'
+
+Shared repo files:
+  - PDR: plandoc/project-definition-reportmessmate.md (v1.3)
+  - TDR: plandoc/technical-design-report-mess.md (v1.3)
+  - UI/UX: plandoc/ui-ux-design-plan-messmate.md (v1.2)
+  - Blueprint: plandoc/master-project-blueprint-messmate.md (v1.2)
+  - Dev Tools Guide: plandoc/dev-tools-guide.md
+EOF
+}
+
+list_seeded_files() {
+  echo
+  echo "SEEDED / CHECKED FILES:"
+  printf '  - %s\n' "${FILES[@]}"
+}
+
+# ---------------------------------------------------------------- Abhishek (Backend + Worker)
 seed_abhishek() {
-  local a=apps/api/app m=apps/api/app/modules d
+  local api="apps/api/src" m="apps/api/src/modules" w="apps/worker/src" sh="packages/shared/src"
 
-  py apps/api/alembic/versions/0003_meals_tickets_outbox.py "P2 tables." \
-"1. down_revision = the 0002 revision. meal_plans (with extra_price_paise), plan_subscriptions,
-   meal_cutoffs, menus, meal_skips, meal_closures, extra_orders, deliveries, tickets,
-   ticket_messages, notices, notifications, device_tokens, outbox_events.
-2. Every tenant table has business_id with forced RLS (tickets may be NULL for platform support).
-3. Unique: skip (membership_id, meal_date, meal_type); delivery (same three); closure
-   (property_id, closed_on, meal_type); notifications.dedupe_key. Working downgrade." \
-'print("[DEBUG] applying 0003")' \
-"- Upgrade/downgrade/upgrade; duplicates rejected; tenant B cannot read A."
+  ts_seed "$sh/schemas/p2.ts" "Shared Zod schemas for P2 meals, tickets, notices & push." \
+"1. Define meal_type_schema, meal_plan_create_schema, meal_cutoff_put_schema, menu_put_schema,
+   meal_skip_create_schema, extra_order_create_schema, meal_closure_create_schema,
+   delivery_patch_schema, device_token_schema, ticket_create_schema, ticket_patch_schema, notice_create_schema.
+2. Enforce non-negative integer paise, Asia/Kolkata YYYY-MM-DD dates, day_offset in [-2, 0],
+   and ticket categories: food | hygiene | room | utility | billing | safety | other." \
+"console.log('[DEBUG] p2 schema parse', parsed.success)" \
+"- Invalid meal_type, negative paise, or bad cutoff_time rejected."
 
-  py $m/meals/router.py "meal endpoints." \
-"1. All meal-plan, subscription, cutoff, menu, meals view, skip, extra and closure routes.
-2. Members act only on their own membership; menu:write for owner or permitted staff." \
-'print(f"[DEBUG] path={request.url.path}")' "- Permission matrix per route."
-  py $m/meals/service.py "meal rules." \
-"1. Server time decides cutoffs; inject a clock for tests. No cutoff configured: cutoff is
-   00:00 of the meal date.
-2. Skipping twice is safe; cancelling also obeys the cutoff; a cancelled skip can be redone.
-3. Copy plan price, skip credit, min days and extra price onto the subscription/order.
-4. Write skip and outbox row in one transaction." \
-'print(f"[DEBUG] cutoff_at={cutoff_at} now={now}")' \
-"- One second before, exactly at and after cutoff; day_offset -1; month boundary."
-  py $m/meals/kitchen.py "kitchen counts and deliveries." \
-"1. kitchen count per the contract, only active or on_notice members whose plan covers the meal.
-2. ensure_deliveries(): idempotent rows for counted members with a delivery_address.
-3. Routes need kitchen:read / delivery:write; staff never receive money fields." \
-'print(f"[DEBUG] regular={regular} skipped={skipped} extra={extra}")' \
-"- Closure gives 0; skipped member has no delivery; repeat call adds no rows."
+  ts_seed "packages/shared/tests/p2-schemas.test.cjs" "Unit tests for P2 shared schemas." \
+"1. Test valid/invalid meal plans, cutoffs, skips, extra orders, tickets and device tokens." \
+"console.log('[DEBUG] p2 shared tests')" \
+"- Runs via node --test packages/shared/tests/*.test.cjs."
 
-  py $m/tickets/router.py "complaints." \
-"1. Contract routes; food, hygiene, room, utility, billing, safety, other. safety is urgent.
-2. Enforce status transitions and who may make them; creator or that business only.
-3. Photos use keys issued by the server." \
-'print(f"[DEBUG] ticket={ticket.id} status={ticket.status}")' \
-"- Illegal transition 409; outsider 404."
-  py $m/notices/router.py "notices and device tokens." \
-"1. Owner or permitted staff post; members of the property read.
-2. POST /users/me/device-tokens upserts by token; remove it on sign-out." \
-'print(f"[DEBUG] notice={notice.id}")' "- Other property's member sees nothing."
+  sql_seed "apps/api/prisma/migrations/0003_meals_tickets_outbox/migration.sql" \
+"PostgreSQL migration for P2 tables with forced RLS." \
+"1. Add tables: meal_plans (with extra_price_paise), plan_subscriptions, meal_cutoffs, menus,
+   meal_skips, meal_closures, extra_orders, deliveries, tickets, ticket_messages, notices,
+   notifications, device_tokens, outbox_events.
+2. Every tenant table has business_id UUID NOT NULL with ENABLE + FORCE ROW LEVEL SECURITY
+   (tickets may have business_id NULL for platform support; policy allows platform admin or matching tenant).
+3. Unique indexes: meal_skips(membership_id, meal_date, meal_type),
+   deliveries(membership_id, meal_date, meal_type),
+   meal_closures(property_id, closed_on, meal_type), notifications(dedupe_key)." \
+"- Migration applies cleanly on 0002; duplicate constraints reject duplicates; tenant B cannot read tenant A."
 
-  py $a/providers/push.py "push sending." \
-"1. PushProvider with FakePushProvider and ExpoPushProvider (Expo push service).
-2. Delete tokens reported as DeviceNotRegistered. Refuse fake in production." \
-'print(f"[DEBUG] tickets={len(results)}")' "- Dead token is removed."
-  py $a/worker/main.py "background worker: python -m app.worker.main." \
-"1. asyncio loop: publish outbox every few seconds, run scheduled jobs in IST, stop cleanly
-   on SIGTERM. Run business-scoped work with that business's RLS setting." \
-'print(f"[DEBUG] tick pending={pending}")' "- One failing job does not stop the loop."
-  py $a/worker/outbox.py "reliable notifications." \
-"1. Claim rows with FOR UPDATE SKIP LOCKED; create notifications with dedupe_key; send push.
-2. Up to 5 retries with backoff, then mark failed." \
-'print(f"[DEBUG] event={event.event_type}")' \
-"- Two workers send once; provider outage retries."
-  py $a/worker/jobs.py "scheduled jobs." \
-"1. meal_cutoff_job every 5 min: create deliveries and notify owner/staff once per meal.
-2. ticket_autoclose_job daily 02:00: close resolved tickets with 7 quiet days." \
-'print(f"[DEBUG] job={name}")' "- Running a job twice has no extra effect."
+  ts_seed "$m/meals/meals.module.ts" "NestJS module for meal plans, skips, extras, menus & kitchen." \
+"1. Wire MealsController, MealsService and KitchenService with PrismaService and AuditService." \
+"console.log('[DEBUG] MealsModule loaded')" \
+"- Module compiles and injects cleanly."
 
-  for d in $m/meals $m/tickets $m/notices $a/worker; do
-    py $d/__init__.py "package marker." "1. Keep empty apart from a short docstring." 'none' "- Package imports."
-  done
-  for d in meals kitchen tickets notices worker; do
-    py apps/api/tests/test_$d.py "tests for $d." \
-"1. Cover every test case in the related files on real PostgreSQL, fake push, fixed clock." \
-'print(response.json())' "- Passes offline in Docker."
+  ts_seed "$m/meals/meals.controller.ts" "Meal plan, subscription, cutoff, menu, skip, extra & closure routes." \
+"1. Expose all P2 meal endpoints under /businesses/:business_id and /memberships/:membership_id.
+2. Members act only on their own membership; owner or staff with menu:write manage plans/menus/cutoffs/closures." \
+"console.log('[DEBUG] meals route', req.path)" \
+"- Permission matrix enforced per route (403 for unauthorized staff/member)."
+
+  ts_seed "$m/meals/meals.service.ts" "Meal cutoff, skip, extra order and menu business rules." \
+"1. Inject ClockService/clock provider for deterministic tests. Default cutoff when unconfigured: 00:00 IST of meal_date.
+2. Skipping twice is idempotent; cancelling obeys cutoff; cancelled skip can be re-created.
+3. Snapshot monthly_price_paise, skip_credit_paise, min_skip_days and extra_price_paise onto subscription/order.
+4. Write skip/closure and outbox_event row in one Prisma transaction." \
+"console.log('[DEBUG] cutoff_at=', cutoff_at, 'now=', now)" \
+"- 1s before, exactly at, and 1s after cutoff; day_offset -1; month boundary; CUTOFF_PASSED / MEAL_CLOSED / ALREADY_SKIPPED."
+
+  ts_seed "$m/meals/kitchen.service.ts" "Kitchen counts and idempotent delivery generation." \
+"1. Compute {regular, skipped, extra, total} for active/on_notice members whose plan covers meal_type (0 if closed).
+2. ensure_deliveries(): idempotently create delivery rows for counted members with delivery_address.
+3. Enforce kitchen:read / delivery:write; never expose money fields to staff." \
+"console.log('[DEBUG] kitchen regular=', regular, 'skipped=', skipped, 'extra=', extra)" \
+"- Closure yields 0; skipped member excluded; repeat ensure_deliveries adds 0 duplicate rows."
+
+  ts_seed "$m/tickets/tickets.module.ts" "NestJS module for support tickets and messages." \
+"1. Wire TicketsController and TicketsService." \
+"console.log('[DEBUG] TicketsModule loaded')" \
+"- Module loads cleanly."
+
+  ts_seed "$m/tickets/tickets.controller.ts" "Ticket CRUD, messages and status transition routes." \
+"1. Implement POST/GET /tickets, POST /tickets/:id/messages, PATCH /tickets/:id.
+2. Categories: food, hygiene, room, utility, billing, safety, other (safety flagged urgent).
+3. Enforce creator/business/platform-admin visibility and status transitions (409 on illegal transition, 404 for outsider)." \
+"console.log('[DEBUG] ticket', ticket.id, ticket.status)" \
+"- Illegal transition returns 409; outsider returns 404; creator can reopen resolved ticket."
+
+  ts_seed "$m/tickets/tickets.service.ts" "Ticket business rules and outbox notifications." \
+"1. Validate transitions: open -> acknowledged -> resolved -> closed, plus resolved -> open by creator.
+2. Emit outbox_events on new ticket, reply and status change; validate attachment s3_key ownership." \
+"console.log('[DEBUG] ticket transition', from, '->', to)" \
+"- Full lifecycle open -> acknowledged -> resolved -> open -> closed."
+
+  ts_seed "$m/notices/notices.module.ts" "NestJS module for notices and device push tokens." \
+"1. Wire NoticesController and NoticesService." \
+"console.log('[DEBUG] NoticesModule loaded')" \
+"- Module loads cleanly."
+
+  ts_seed "$m/notices/notices.controller.ts" "Property notices and user device-token registration routes." \
+"1. GET/POST /businesses/:business_id/notices (owner/permitted staff post; property members read).
+2. POST /users/me/device-tokens upserts by token; remove token on sign-out." \
+"console.log('[DEBUG] notice', notice.id)" \
+"- Cross-property member sees no notices; device token upserts cleanly."
+
+  ts_seed "$m/notices/notices.service.ts" "Notice creation with transactional outbox event." \
+"1. Persist notice + outbox_event in one transaction targeting active members of property_id." \
+"console.log('[DEBUG] notice targets', count)" \
+"- Outbox row created atomically."
+
+  ts_seed "$api/common/providers/push.provider.ts" "Push notification provider (Fake + Expo Push API)." \
+"1. Define PushProvider interface with FakePushProvider (test/dev) and ExpoPushProvider (production).
+2. Delete device tokens reported as DeviceNotRegistered. Refuse fake provider when NODE_ENV=production." \
+"console.log('[DEBUG] push tickets', tickets.length)" \
+"- DeviceNotRegistered deletes dead token; production refuses fake provider."
+
+  ts_seed "$w/processors/outbox.processor.ts" "BullMQ/polling outbox publisher with SKIP LOCKED." \
+"1. Claim pending outbox_events with SELECT ... FOR UPDATE SKIP LOCKED.
+2. Create notifications with dedupe_key; dispatch via PushProvider; retry up to 5 times with exponential backoff." \
+"console.log('[DEBUG] outbox event', event.event_type)" \
+"- Concurrent workers deliver once; provider failure retries and marks failed after 5 attempts."
+
+  ts_seed "$w/schedules/p2-jobs.ts" "Scheduled IST jobs for meal cutoffs and ticket auto-close." \
+"1. meal_cutoff_job (every 5 min): ensure_deliveries and notify owner/staff once per meal.
+2. ticket_autoclose_job (daily 02:00 IST): close resolved tickets inactive for 7 days." \
+"console.log('[DEBUG] job', name)" \
+"- Idempotent when run twice."
+
+  local spec
+  for spec in meals kitchen tickets notices worker-outbox; do
+    ts_seed "apps/api/tests/${spec}.spec.ts" "Offline Docker integration tests for $spec." \
+"1. Cover all P2 contract and edge cases against real PostgreSQL, Valkey, FakePushProvider and injected clock." \
+"console.log('[DEBUG] spec', '${spec}')" \
+"- Passes offline inside docker-compose.test.yml."
   done
 }
 
 guide_abhishek() {
   cat <<'EOF'
 
-ALSO EDIT (yours only): apps/api/app/db/models.py, main.py, core/config.py,
-  providers/storage.py (allow JPG/PNG for tickets), .env.example (PUSH_PROVIDER),
-  docker-compose.yml and docker-compose.test.yml (add "worker"), tests/conftest.py
+ALSO UPDATE (Abhishek):
+  - apps/api/prisma/schema.prisma (add P2 models)
+  - apps/api/src/app.module.ts, apps/api/src/config/env.schema.ts (PUSH_PROVIDER)
+  - apps/api/src/common/providers/storage.provider.ts (allow JPG/PNG for ticket attachments)
+  - apps/api/src/modules/auth/auth.service.ts (remove user device token on sign-out)
+  - apps/worker/src/main.ts (register P2 outbox processor & IST schedules)
+  - .env.example (PUSH_PROVIDER=fake)
 
-GUIDE: models -> migration -> meals -> kitchen -> tickets, notices -> push -> worker -> tests.
-TEST:
-  uv run ruff check . && uv run ruff format --check .
-  uv run mypy apps/api/app && uv run bandit -r apps/api/app
-  docker compose -f docker-compose.test.yml build
-  docker compose -f docker-compose.test.yml run --rm tests
-  docker compose -f docker-compose.test.yml down -v
+RECOMMENDED ORDER:
+  shared p2 schemas -> Prisma schema + 0003 migration -> meals -> kitchen ->
+  tickets & notices -> push provider -> worker outbox & jobs -> tests.
+
+NEXT:
+  1) Implement the SEED_PENDING files above on branch p2_abhishek
+  2) Run: bash scripts/P2.sh test
+  3) Push: bash scripts/P2.sh submit "feat(api): add P2 meals, kitchen, tickets, notices and worker"
 EOF
 }
 
-# ---------------------------------------------------------------- Harshlata
-screen() {
-  ts "apps/mobile/$1" "$2" "$3
-- All text via i18n (en, hi); loading, empty, error and offline states; 48x48 touch targets." \
-"console.log('[DEBUG] screen state', state)" "$4"
+# ---------------------------------------------------------------- Harshlata (Mobile + Platform Web Admin A09)
+seed_screen() {
+  ts_seed "apps/mobile/$1" "$2" "$3
+- All copy via i18n (en, hi); loading, empty, error and offline states; minimum 48x48dp touch targets." \
+"console.log('[DEBUG] mobile screen', '$1')" "$4"
 }
 
 seed_harshlata() {
-  local s=apps/mobile/src
-  ts $s/api/meals.ts "meal, kitchen and delivery calls." "1. Typed functions for the meal routes in the contract." \
-"console.log('[DEBUG] call', path)" "- Correct method, path and body."
-  ts $s/api/support.ts "ticket, notice and device token calls." "1. Typed functions for those contract routes." \
-"console.log('[DEBUG] call', path)" "- Correct method, path and body."
-  ts $s/offline/delivery-queue.ts "offline delivery ticks." \
-"1. expo-sqlite cache of delivery list and kitchen count with last_updated.
-2. Queue only delivery ticks; send in order when online; keep failed ones; clear on sign-out.
-3. Never queue skips or extra orders." \
-"console.log('[DEBUG] queued', count)" "- Offline tick syncs once after reconnect."
-  ts $s/features/push.ts "push notifications." \
-"1. Ask permission with an explanation, register the Expo token, open the screen named in data." \
-"console.log('[DEBUG] permission', status)  // never log the token" "- Denied permission does not break the app."
+  local s="apps/mobile/src"
 
-  screen "app/(member)/home.tsx" "M01 today's menu and notices." "1. Next meal with cutoff and Skip button." "- Skip disabled after cutoff."
-  screen "app/(member)/meals.tsx" "M02 meal calendar." "1. Skip or undo per meal; change only after server confirms; show rejected dates." "- CUTOFF_PASSED shows a clear message."
-  screen "app/(member)/extra-order.tsx" "M03 extra box." "1. Quantity, price in rupees, order and cancel." "- Total is correct."
-  screen "app/(member)/tickets/index.tsx" "M10 my tickets." "1. List with status badges." "- Empty state."
-  screen "app/(member)/tickets/new.tsx" "M11 new ticket." "1. Category, subject, text, optional photo." "- Required fields enforced."
-  screen "app/tickets/[id].tsx" "M12 and O25 ticket thread for both sides." "1. Messages; actions allowed for the role and status." "- Member can reopen a resolved ticket."
-  screen "app/(member)/notices.tsx" "M21 notices." "1. Newest first." "- Empty state."
-  screen "app/(owner)/home.tsx" "O02 today." "1. Headcount large, pending join requests, open tickets. No money until P3." "- Values match mocks."
-  screen "app/(owner)/kitchen.tsx" "O03 kitchen count." "1. Meal and date picker; regular, skipped, extra, cook-for total; offline cache." "- Shows last updated offline."
-  screen "app/(owner)/delivery.tsx" "O04 delivery list." "1. Name, address, boxes, tick; 'waiting to sync' when queued." "- Offline tick is marked."
-  screen "app/(owner)/menu.tsx" "O05 menu editor." "1. Week view, add items, copy previous day." "- Save updates the week."
-  screen "app/(owner)/meal-plans.tsx" "O06 plans and member subscription." "1. Enter rupees, send paise." "- Rupee to paise is exact."
-  screen "app/(owner)/cutoffs.tsx" "O07 cutoffs and closures." "1. Time per meal, same or previous day; close a meal with confirmation." "- Previous-day cutoff saves day_offset -1."
-  screen "app/(owner)/tickets.tsx" "O24 ticket list." "1. Urgent first; filter by status." "- Safety ticket is pinned."
-  screen "app/(owner)/notices.tsx" "O26 post notice." "1. Title, body, property." "- Empty title blocked."
-  screen "app/(admin)/tickets.tsx" "A09 platform support tickets." "1. Tickets without a business, admins only." "- Hidden for non-admins."
-  screen "app/(staff)/index.tsx" "staff home." "1. Links to kitchen and delivery by permission, reusing those screens." "- No permission, no link."
-  ts apps/mobile/tests/meals.test.tsx "meal tests." "1. Skip, cutoff error, extra order, plan money conversion." "screen.debug()" "- Passes offline."
-  ts apps/mobile/tests/delivery.test.tsx "delivery and ticket tests." "1. Offline queue, sync once, ticket actions by role." "screen.debug()" "- Passes offline."
+  ts_seed "$s/api/meals.ts" "Typed mobile API client for P2 meal, kitchen & delivery routes." \
+"1. Typed functions for meal-plans, plan-subscriptions, meal-cutoffs, menus, member meals,
+   meal-skips, extra-orders, meal-closures, kitchen-counts and deliveries." \
+"console.log('[DEBUG] meals api', path)" \
+"- Matches P2 contract paths, methods and envelopes."
+
+  ts_seed "$s/api/support.ts" "Typed mobile API client for tickets, notices & device tokens." \
+"1. Typed functions for tickets, messages, status updates, notices and device-tokens." \
+"console.log('[DEBUG] support api', path)" \
+"- Matches P2 contract paths, methods and envelopes."
+
+  ts_seed "$s/offline/delivery-queue.ts" "Offline delivery tick queue backed by expo-sqlite." \
+"1. Cache delivery list and kitchen counts in expo-sqlite with last_updated timestamp.
+2. Queue ONLY delivery ticks; flush sequentially on reconnect; retain failed ticks; clear on sign-out.
+3. Never queue meal skips or extra orders offline." \
+"console.log('[DEBUG] delivery queue', count)" \
+"- Offline tick syncs once after reconnect."
+
+  ts_seed "$s/features/push.ts" "Expo push permission, token registration & deep-link routing." \
+"1. Show rationale before requesting notification permission, register token via POST /users/me/device-tokens.
+2. Route notification taps by data.screen ('ticket' | 'menu' | 'notice') and data.id." \
+"console.log('[DEBUG] push permission', status) // never log raw token" \
+"- Denied permission degrades gracefully without crashing."
+
+  seed_screen "app/(member)/home.tsx" "M01 member home: today's menu, next cutoff & notices." \
+    "1. Show next meal with countdown to cutoff_at and quick Skip button." "- Skip disabled after cutoff."
+  seed_screen "app/(member)/meals.tsx" "M02 member meal calendar with skip/undo." \
+    "1. Skip or undo per meal; update state only after server confirms; display rejected dates/codes." "- CUTOFF_PASSED shows clear message."
+  seed_screen "app/(member)/extra-order.tsx" "M03 extra meal order screen." \
+    "1. Quantity picker, rupee total from paise, place and cancel order." "- Rupee total matches paise math."
+  seed_screen "app/(member)/tickets/index.tsx" "M10 member ticket list." \
+    "1. List member tickets with status badges and urgent indicator." "- Empty state renders cleanly."
+  seed_screen "app/(member)/tickets/new.tsx" "M11 create support ticket." \
+    "1. Category picker, subject, body, optional JPG/PNG photo upload." "- Required fields enforced."
+  seed_screen "app/tickets/[id].tsx" "M12 / O25 shared ticket conversation thread." \
+    "1. Render message thread and role/status-appropriate actions (acknowledge/resolve/reopen/close)." "- Creator can reopen resolved ticket."
+  seed_screen "app/(member)/notices.tsx" "M21 property notices feed." \
+    "1. List property notices newest first." "- Empty state renders cleanly."
+
+  seed_screen "app/(owner)/home.tsx" "O02 owner today dashboard." \
+    "1. Large meal headcount, pending join requests, open tickets (no billing money until P3)." "- Counts match API."
+  seed_screen "app/(owner)/kitchen.tsx" "O03 kitchen count screen." \
+    "1. Meal & date picker; regular, skipped, extra and cook-for total; offline cache banner." "- Shows last updated timestamp offline."
+  seed_screen "app/(owner)/delivery.tsx" "O04 delivery checklist screen." \
+    "1. Member name, address, box count, delivered tick; 'waiting to sync' badge when queued." "- Offline tick queues and syncs."
+  seed_screen "app/(owner)/menu.tsx" "O05 weekly menu editor." \
+    "1. 7-day menu view, edit items, copy previous day." "- Save updates week."
+  seed_screen "app/(owner)/meal-plans.tsx" "O06 meal plans & member subscription assignment." \
+    "1. Input prices in rupees, convert exactly to paise on submit." "- Rupee to paise conversion exact."
+  seed_screen "app/(owner)/cutoffs.tsx" "O07 meal cutoffs & meal closures." \
+    "1. Cutoff time per meal with same/previous day toggle; close meal with confirmation modal." "- Previous day saves day_offset=-1."
+  seed_screen "app/(owner)/tickets.tsx" "O24 owner ticket inbox." \
+    "1. Pin urgent safety tickets first; filter by status." "- Safety ticket pinned."
+  seed_screen "app/(owner)/notices.tsx" "O26 post property notice." \
+    "1. Property selector, title and body." "- Empty title blocked."
+  seed_screen "app/(staff)/index.tsx" "Staff home screen." \
+    "1. Show kitchen/delivery links strictly based on granted permissions, reusing owner screens." "- Missing permission hides link."
+
+  ts_seed "apps/web/src/app/admin/tickets/page.tsx" "A09 Platform Admin support tickets console (Web ONLY)." \
+"1. Protected automatically by /admin AdminAuthGate layout.
+2. List platform-level tickets (business_id = null), filter by status, reply and update status." \
+"console.log('[DEBUG] admin tickets', count)" \
+"- Unauthenticated users see Admin Sign-in gate; admin can reply and resolve."
+
+  ts_seed "apps/mobile/tests/meals.test.tsx" "Mobile unit tests for P2 meals, cutoffs & paise conversion." \
+    "1. Test skip, CUTOFF_PASSED error, extra order total and rupee-to-paise conversion." "screen.debug()" "- Passes offline."
+  ts_seed "apps/mobile/tests/delivery.test.tsx" "Mobile unit tests for offline delivery queue & ticket actions." \
+    "1. Test offline delivery queue sync once and role-based ticket actions." "screen.debug()" "- Passes offline."
+  ts_seed "apps/web/tests/e2e/admin-tickets.spec.ts" "Playwright E2E test for A09 Platform Admin tickets." \
+    "1. Verify /admin/tickets requires admin auth and supports filtering/replying/resolving." "console.log('e2e')" "- Passes with mocked API."
 }
 
 guide_harshlata() {
   cat <<'EOF'
 
-ALSO EDIT (yours only): apps/mobile/package.json, app.json (notifications),
-  app/_layout.tsx (tabs per role, push handling), src/i18n/, src/store/session.ts
+ALSO UPDATE (Harshlata):
+  - apps/mobile/package.json (expo-sqlite, expo-notifications, expo-device, expo-image-picker, @react-native-community/netinfo)
+  - apps/mobile/app.config.ts (notification plugin config), apps/mobile/app/_layout.tsx (role tabs & push handler)
+  - apps/web/src/app/admin/page.tsx (link Tickets nav item to /admin/tickets)
+  - packages/shared/src/locales/en.json & hi.json (add P2 copy keys)
 
-INSTALL (from apps/mobile):
-  npx expo install expo-sqlite expo-notifications expo-device expo-image-picker \
-    @react-native-community/netinfo
-
-GUIDE: api -> offline queue -> push -> member screens -> owner and staff screens -> tests.
-  Use a mocked API until integration.
-TEST (from apps/mobile):
-  npm run lint && npm run typecheck && npm test
-  npx expo start   (push needs a development build on a real phone, not Expo Go on Android)
+NEXT:
+  1) Implement the SEED_PENDING files above on branch p2_harshlata
+  2) Run: bash scripts/P2.sh test
+  3) Push: bash scripts/P2.sh submit "feat(clients): add P2 meals, delivery queue, push, tickets and admin A09"
 EOF
 }
 
-push_steps() {
-  cat <<EOF
-
-WHEN TESTS PASS:
-  git grep --untracked -n "SEED_PENDING" -- apps        (must print nothing)
-  git add -A && git status                              (no .env or key files)
-  git commit -m "$1"
-  git push -u origin $2
-When BOTH branches are pushed: bash scripts/P2.sh -> 3
-EOF
+# ---------------------------------------------------------------- quality gates
+check_tooling() {
+  step "Development tools & SWE integration status"
+  local tool status_note
+  for tool in git gh node pnpm docker pre-commit gitleaks hadolint actionlint trivy k6 maestro; do
+    if has_cmd "$tool"; then
+      status_note="installed"
+      if [[ "$tool" == "gh" ]]; then
+        if gh auth status >/dev/null 2>&1; then status_note="installed (authenticated)"; else status_note="installed (not logged in)"; fi
+      fi
+      printf '  [OK]      %-12s %s\n' "$tool" "$status_note"
+    else
+      printf '  [MISSING] %-12s (optional/install for full local gates)\n' "$tool"
+    fi
+  done
 }
 
+check_pending_markers() {
+  local hits
+  hits="$(git grep --untracked -n "SEED_PENDING" -- . ':!scripts' ':!plandoc' 2>/dev/null || true)"
+  if [[ -n "$hits" ]]; then
+    echo "$hits"
+    return 1
+  fi
+  return 0
+}
+
+check_sensitive_files() {
+  local flagged
+  flagged="$(git ls-files --cached --others --exclude-standard | grep -E '(^|/)\.env(\.|$)|\.pem$|\.key$|\.keystore$|\.jks$|\.p8$|\.p12$|\.mobileprovision$|google-services\.json$|GoogleService-Info\.plist$' | grep -v '\.env\.example$' || true)"
+  if [[ -n "$flagged" ]]; then
+    warn "Sensitive files detected in working tree (do NOT commit):"
+    echo "$flagged"
+    return 1
+  fi
+  return 0
+}
+
+record_gate() {
+  local label="$1" outcome="$2"
+  case "$outcome" in
+    pass) TEST_PASS=$((TEST_PASS + 1)); ok   "$label" ;;
+    fail) TEST_FAIL=$((TEST_FAIL + 1)); warn "FAIL: $label" ;;
+    skip) TEST_SKIP=$((TEST_SKIP + 1)); echo "[SKIP] $label" ;;
+  esac
+}
+
+run_phase_tests() {
+  local skip_docker=0 strict_seed=0
+  for arg in "$@"; do
+    case "$arg" in
+      --skip-docker) skip_docker=1 ;;
+      --strict-seed) strict_seed=1 ;;
+      *) die "Unknown test flag: $arg" ;;
+    esac
+  done
+
+  TEST_PASS=0
+  TEST_FAIL=0
+  TEST_SKIP=0
+
+  step "Running $PHASE quality & test pipeline"
+
+  if check_sensitive_files; then
+    record_gate "Sensitive file check" pass
+  else
+    record_gate "Sensitive file check" fail
+  fi
+
+  local pending_hits
+  pending_hits="$(check_pending_markers || true)"
+  if [[ -z "$pending_hits" ]]; then
+    record_gate "SEED_PENDING marker check (none left)" pass
+  else
+    echo "$pending_hits"
+    if [[ "$strict_seed" -eq 1 ]]; then
+      record_gate "SEED_PENDING marker check" fail
+    else
+      record_gate "SEED_PENDING marker check (markers still remain)" skip
+    fi
+  fi
+
+  if has_cmd gitleaks; then
+    if gitleaks dir . --no-banner; then record_gate "gitleaks secret scan" pass; else record_gate "gitleaks secret scan" fail; fi
+  else
+    record_gate "gitleaks secret scan (gitleaks not installed)" skip
+  fi
+
+  if has_cmd hadolint && [[ -d infra/docker ]] && find infra/docker -name '*.Dockerfile' | grep -q .; then
+    if find infra/docker -name '*.Dockerfile' -exec hadolint {} +; then
+      record_gate "hadolint Dockerfile lint" pass
+    else
+      record_gate "hadolint Dockerfile lint" fail
+    fi
+  else
+    record_gate "hadolint Dockerfile lint (skipped: tool or Dockerfiles missing)" skip
+  fi
+
+  if has_cmd actionlint && [[ -d .github/workflows ]] && find .github/workflows -name '*.yml' -o -name '*.yaml' | grep -q .; then
+    if actionlint; then record_gate "actionlint CI workflow lint" pass; else record_gate "actionlint CI workflow lint" fail; fi
+  else
+    record_gate "actionlint CI workflow lint (skipped: tool or workflows missing)" skip
+  fi
+
+  if has_cmd pre-commit && [[ -f .pre-commit-config.yaml ]]; then
+    if pre-commit run --all-files; then
+      record_gate "pre-commit all-files checks" pass
+    else
+      record_gate "pre-commit all-files checks" fail
+    fi
+  else
+    record_gate "pre-commit checks (skipped: tool or config missing)" skip
+  fi
+
+  if [[ -f package.json ]] && has_cmd pnpm && [[ -d node_modules ]]; then
+    if pnpm lint; then record_gate "pnpm lint" pass; else record_gate "pnpm lint" fail; fi
+    if [[ -x node_modules/.bin/prettier ]]; then
+      if pnpm format:check; then record_gate "prettier format check" pass; else record_gate "prettier format check" fail; fi
+    else
+      record_gate "prettier format check (skipped: prettier not installed yet)" skip
+    fi
+    if pnpm --filter @messmate/api db:generate && pnpm typecheck; then
+      record_gate "pnpm typecheck (with shared build + prisma generate)" pass
+    else
+      record_gate "pnpm typecheck (with shared build + prisma generate)" fail
+    fi
+  else
+    record_gate "pnpm lint / prettier / typecheck (skipped: package.json or node_modules missing)" skip
+  fi
+
+  if [[ "$skip_docker" -eq 0 ]] && has_cmd docker && [[ -f docker-compose.yml ]]; then
+    if [[ -f .env ]]; then
+      if docker compose config -q; then record_gate "docker compose config" pass; else record_gate "docker compose config" fail; fi
+    else
+      record_gate "docker compose config (skipped: .env not created yet)" skip
+    fi
+  else
+    record_gate "docker compose config (skipped)" skip
+  fi
+
+  if [[ "$skip_docker" -eq 0 ]] && has_cmd docker && [[ -f docker-compose.test.yml ]]; then
+    info "Running offline Docker test suite (docker-compose.test.yml)..."
+    local docker_rc=0
+    docker compose -p messmate-test -f docker-compose.test.yml down -v >/dev/null 2>&1 || true
+    docker compose -p messmate-test -f docker-compose.test.yml build || docker_rc=$?
+    if [[ "$docker_rc" -eq 0 ]]; then
+      docker compose -p messmate-test -f docker-compose.test.yml run --rm tests || docker_rc=$?
+    fi
+    docker compose -p messmate-test -f docker-compose.test.yml down -v >/dev/null 2>&1 || true
+    if [[ "$docker_rc" -eq 0 ]]; then
+      record_gate "Offline Docker test suite" pass
+    else
+      record_gate "Offline Docker test suite" fail
+    fi
+  else
+    record_gate "Offline Docker test suite (skipped: docker or docker-compose.test.yml missing)" skip
+  fi
+
+  if has_cmd trivy; then
+    local trivy_ok=1
+    if [[ -f pnpm-lock.yaml ]]; then
+      if ! trivy fs --scanners vuln --severity HIGH,CRITICAL --timeout 2m --exit-code 1 pnpm-lock.yaml; then
+        trivy_ok=0
+      fi
+    fi
+    if [[ -d infra/docker ]]; then
+      if ! trivy config --severity HIGH,CRITICAL --timeout 2m --exit-code 1 infra/docker; then
+        trivy_ok=0
+      fi
+    fi
+    if [[ "$trivy_ok" -eq 1 ]]; then
+      record_gate "trivy vuln/misconfig scan" pass
+    else
+      record_gate "trivy vuln/misconfig scan" fail
+    fi
+  else
+    record_gate "trivy vuln/misconfig scan (trivy not installed)" skip
+  fi
+
+  printf '\n--- %s Test Summary: %d passed | %d failed | %d skipped ---\n' "$PHASE" "$TEST_PASS" "$TEST_FAIL" "$TEST_SKIP"
+  if [[ "$TEST_FAIL" -gt 0 ]]; then
+    return 1
+  fi
+  return 0
+}
+
+# ---------------------------------------------------------------- submit (commit & push)
+submit_branch() {
+  local commit_msg="${1:-}"
+  require_origin
+  local current_branch
+  current_branch="$(git branch --show-current)"
+  [[ -n "$current_branch" ]] || die "Detached HEAD. Switch to a branch first."
+
+  if [[ "$current_branch" == "$BRANCH_MAIN" ]]; then
+    die "Direct submit to '$BRANCH_MAIN' is blocked. Switch to '$BRANCH_ABHISHEK', '$BRANCH_HARSHLATA', or '$BRANCH_INTEGRATION' first."
+  fi
+
+  step "Submit '$current_branch' to GitHub"
+
+  check_sensitive_files || die "Remove or gitignore sensitive files before submitting."
+
+  if ! check_pending_markers; then
+    if [[ -t 0 ]]; then
+      read -rp "SEED_PENDING markers remain. Submit anyway as WIP? [y/N]: " wip_ok
+      [[ "$wip_ok" =~ ^[Yy]$ ]] || die "Submission cancelled. Finish the files listed above first."
+    else
+      die "SEED_PENDING markers remain. Resolve them before non-interactive submit."
+    fi
+  fi
+
+  if ! run_phase_tests; then
+    die "Quality/test gate failed. Fix the failures above before submitting."
+  fi
+
+  if [[ -n "$(git status --porcelain)" ]]; then
+    git add -A
+    echo
+    info "Staged changes:"
+    git diff --cached --stat
+    if [[ -z "$commit_msg" ]]; then
+      if [[ -t 0 ]]; then
+        local default_msg="feat(p2): update $current_branch"
+        if [[ "$current_branch" == "$BRANCH_ABHISHEK" ]]; then default_msg="feat(api): add P2 meals, kitchen, tickets, notices and worker"; fi
+        if [[ "$current_branch" == "$BRANCH_HARSHLATA" ]]; then default_msg="feat(clients): add P2 meals, delivery queue, push, tickets and admin A09"; fi
+        read -rp "Commit message [$default_msg]: " input_msg
+        commit_msg="${input_msg:-$default_msg}"
+      else
+        die "Provide a commit message: bash scripts/P2.sh submit \"type(scope): summary\""
+      fi
+    fi
+
+    if ! [[ "$commit_msg" =~ ^(feat|fix|chore|docs|style|refactor|perf|test|build|ci)(\([a-z0-9_-]+\))?:\ .+ ]]; then
+      warn "Commit message does not match Conventional Commits (type(scope): summary)."
+      if [[ -t 0 ]]; then
+        read -rp "Use it anyway? [y/N]: " cc_ok
+        [[ "$cc_ok" =~ ^[Yy]$ ]] || die "Submission cancelled."
+      else
+        die "Invalid conventional commit message: $commit_msg"
+      fi
+    fi
+
+    git commit -m "$commit_msg"
+  else
+    info "Working tree clean; pushing existing commits on '$current_branch'."
+  fi
+
+  git fetch --prune origin || die "Cannot reach 'origin' (check internet/DNS). Then run Submit again."
+  if has_ref "refs/remotes/origin/$current_branch"; then
+    info "Pulling latest updates from origin/$current_branch (rebase)..."
+    if ! git pull --rebase origin "$current_branch"; then
+      if [[ -d .git/rebase-merge || -d .git/rebase-apply ]]; then
+        die "Rebase conflict. Resolve it, then run Submit again."
+      else
+        die "Pull failed (check internet/DNS). Then run Submit again."
+      fi
+    fi
+  fi
+
+  info "Pushing '$current_branch' to origin/$current_branch..."
+  git push -u origin "$current_branch" || die "Push failed (check internet/DNS or remote permissions)."
+  ok "Submitted '$current_branch' to GitHub."
+
+  local repo_url
+  repo_url="$(origin_https_url)"
+  echo "Remote branch: $repo_url/tree/$current_branch"
+
+  if has_cmd gh && gh auth status >/dev/null 2>&1; then
+    echo "Recent CI runs for '$current_branch':"
+    gh run list --branch "$current_branch" --limit 3 || true
+  fi
+}
+
+# ---------------------------------------------------------------- integration
 integrate() {
-  for b in p2_abhishek p2_harshlata; do
-    has_ref "refs/remotes/origin/$b" || die "origin/$b is not pushed yet."
+  local auto_push=0
+  if [[ "${1:-}" == "--push" ]]; then auto_push=1; fi
+
+  require_clean_tree
+  fetch_origin
+  ensure_origin_main
+  ensure_p1_merged
+
+  step "Checking required branches on GitHub (origin)"
+  for b in "$BRANCH_ABHISHEK" "$BRANCH_HARSHLATA"; do
+    has_ref "refs/remotes/origin/$b" || die "origin/$b is not pushed yet. Ask your partner to run Submit first."
+    ok "Found origin/$b ($(git rev-parse --short "origin/$b"))"
   done
-  switch_to p2
-  for b in origin/main origin/p2_abhishek origin/p2_harshlata; do
-    echo "Merging $b ..."
-    git merge --no-ff --no-edit "$b" || die "Conflict: fix, git add -A && git commit, then choose 3 again."
+
+  step "Switching to integration branch '$BRANCH_INTEGRATION' and pulling latest from GitHub"
+  switch_to_branch "$BRANCH_INTEGRATION"
+  if has_ref "refs/remotes/origin/$BRANCH_INTEGRATION"; then
+    git pull --ff-only origin "$BRANCH_INTEGRATION" || warn "Could not fast-forward '$BRANCH_INTEGRATION'; continuing merge."
+  fi
+
+  for b in "origin/$BRANCH_MAIN" "origin/$BRANCH_ABHISHEK" "origin/$BRANCH_HARSHLATA"; do
+    step "Integrating $b into $BRANCH_INTEGRATION"
+    if ! git merge --no-ff --no-edit "$b"; then
+      echo
+      warn "MERGE CONFLICT while merging $b."
+      echo "Resolve conflicts, then run:"
+      echo "  git add -A && git commit"
+      echo "  bash scripts/P2.sh integrate"
+      exit 1
+    fi
   done
-  if git grep -n "SEED_PENDING" -- apps; then echo "WARNING: unfinished files above."; fi
-  contract
+
+  if ! check_pending_markers; then
+    warn "Unfinished SEED_PENDING files remain above."
+  fi
+
+  project_info
+
+  if ! run_phase_tests; then
+    warn "Integration tests reported failures. Fix them on '$BRANCH_INTEGRATION' before pushing/opening a PR."
+    exit 1
+  fi
+
   cat <<'EOF'
 
-TEST ALL OF P2 (and repeat the P1 sign-in check):
-  uv sync --frozen && (cd apps/mobile && npm ci)
-  just verify && just up && just api-test
-  (cd apps/mobile && npx expo start)
+================ P2 INTEGRATION CHECKLIST ================
+  [ ] Owner creates meal plan, menu, cutoff; member is subscribed
+  [ ] Skip before cutoff lowers kitchen count; after cutoff returns CUTOFF_PASSED
+  [ ] Extra order raises kitchen count; closed meal returns 0
+  [ ] Offline delivery tick queues in flight mode and syncs once on reconnect
+  [ ] Ticket: create, reply, resolve, reopen; push opens right screen
+  [ ] Platform Admin A09 (/admin/tickets on web) lists & resolves support tickets
+  [ ] Stop worker, post notice, start worker: push notification arrives once
+==========================================================
+EOF
 
-CHECKLIST (two phones):
-  [ ] Owner creates plan, menu, cutoff; member is subscribed
-  [ ] Skip before cutoff lowers the count; after cutoff it is refused
-  [ ] Extra order raises the count; closed meal shows 0
-  [ ] Delivery tick in flight mode syncs after reconnect
-  [ ] Ticket: create, reply, resolve, reopen; push opens the right screen
-  [ ] Stop the worker, post a notice, start it: the push arrives once
+  local do_push=$auto_push
+  if [[ "$do_push" -eq 0 && -t 0 ]]; then
+    read -rp "Push integrated branch '$BRANCH_INTEGRATION' to GitHub now? [Y/n]: " push_ans
+    if [[ ! "$push_ans" =~ ^[Nn]$ ]]; then do_push=1; fi
+  fi
 
-THEN:
-  git push -u origin p2
-  Pull request p2 -> main; the other person reviews; CI green; merge.
-  git checkout main && git pull
-  git tag v0.3.0-p2 && git push origin v0.3.0-p2
+  if [[ "$do_push" -eq 1 ]]; then
+    git push -u origin "$BRANCH_INTEGRATION"
+    ok "Pushed '$BRANCH_INTEGRATION' to origin/$BRANCH_INTEGRATION."
+
+    local repo_url
+    repo_url="$(origin_https_url)"
+    if has_cmd gh && gh auth status >/dev/null 2>&1; then
+      if gh pr view "$BRANCH_INTEGRATION" >/dev/null 2>&1; then
+        ok "Pull request already open for '$BRANCH_INTEGRATION':"
+        gh pr view "$BRANCH_INTEGRATION" --web=false --json url -q .url || true
+      elif [[ -t 0 ]]; then
+        read -rp "Open a GitHub Pull Request ($BRANCH_INTEGRATION -> $BRANCH_MAIN) via gh? [Y/n]: " pr_ans
+        if [[ ! "$pr_ans" =~ ^[Nn]$ ]]; then
+          gh pr create --base "$BRANCH_MAIN" --head "$BRANCH_INTEGRATION" \
+            --title "feat(p2): integrate mess operations, kitchen, push, tickets and notices" \
+            --body "Integrates \`$BRANCH_ABHISHEK\` and \`$BRANCH_HARSHLATA\` into \`$BRANCH_INTEGRATION\`. Verified offline via \`scripts/P2.sh\`."
+        fi
+      fi
+    else
+      echo "Open PR manually: $repo_url/compare/$BRANCH_MAIN...$BRANCH_INTEGRATION?expand=1"
+    fi
+  fi
+
+  cat <<EOF
+
+After PR review & green CI, merge to '$BRANCH_MAIN' and tag:
+  git switch $BRANCH_MAIN && git pull --ff-only origin $BRANCH_MAIN
+  git tag -a $PHASE_TAG -m "$PHASE: Mess operations, push, tickets and notices"
+  git push origin $PHASE_TAG
 EOF
 }
 
-echo
-echo "Who is running P2?"
-echo "  1) Abhishek     -> branch p2_abhishek  (backend)"
-echo "  2) Harshlata    -> branch p2_harshlata (app)"
-echo "  3) Integration  -> branch p2 (merge both and test)"
-read -rp "Choose 1, 2 or 3: " choice
+# ---------------------------------------------------------------- status
+show_status() {
+  step "$PHASE Repository & Workflow Status"
+  local cur
+  cur="$(git branch --show-current || echo 'DETACHED')"
+  echo "Current branch : $cur"
+  echo "Working tree   : $([[ -z "$(git status --porcelain)" ]] && echo 'clean' || echo 'dirty (uncommitted changes)')"
 
-intro() {
+  if git remote get-url origin >/dev/null 2>&1; then
+    echo "Origin         : $(git remote get-url origin)"
+    echo
+    echo "Branch refs:"
+    for ref in "refs/heads/$BRANCH_MAIN" "refs/remotes/origin/$BRANCH_MAIN" \
+               "refs/remotes/origin/$BRANCH_ABHISHEK" \
+               "refs/remotes/origin/$BRANCH_HARSHLATA" \
+               "refs/remotes/origin/$BRANCH_INTEGRATION"; do
+      if has_ref "$ref"; then
+        printf '  [OK]      %-34s %s\n' "$ref" "$(git rev-parse --short "$ref")"
+      else
+        printf '  [ABSENT]  %s\n' "$ref"
+      fi
+    done
+  else
+    warn "No 'origin' remote configured."
+  fi
+
   echo
-  echo "MessMate P2: mess operations - meals, kitchen, delivery, push, tickets, notices."
-  contract
-  echo "YOUR NEW FILES:"
-  printf '  - %s\n' "${FILES[@]}"
+  local pending_count
+  pending_count="$({ git grep --untracked -l "SEED_PENDING" -- . ':!scripts' ':!plandoc' 2>/dev/null || true; } | wc -l | tr -d ' ')"
+  echo "Files with SEED_PENDING: $pending_count"
+
+  check_tooling
+
+  if has_cmd gh && gh auth status >/dev/null 2>&1; then
+    step "Latest GitHub Actions Runs"
+    gh run list --limit 5 || true
+  fi
 }
 
-case "$choice" in
-  1) switch_to p2_abhishek; seed_abhishek; intro; guide_abhishek
-     push_steps "feat(api): add mess operations" p2_abhishek ;;
-  2) switch_to p2_harshlata; seed_harshlata; intro; guide_harshlata
-     push_steps "feat(mobile): add mess operations" p2_harshlata ;;
-  3) integrate ;;
-  *) die "Invalid choice." ;;
+# ---------------------------------------------------------------- menu / CLI
+run_menu() {
+  while true; do
+    cat <<EOF
+
+======================================================
+  MessMate — $PHASE Continuous Workflow Menu
+  Current branch: $(git branch --show-current 2>/dev/null || echo 'detached')
+======================================================
+  1) Abhishek     — Seed/switch backend API, Prisma, Worker & tests ($BRANCH_ABHISHEK)
+  2) Harshlata    — Seed/switch mobile, platform web A09 & tests ($BRANCH_HARSHLATA)
+  3) Test phase   — Run full quality, security & Docker tests
+  4) Submit       — Run gates, commit & push current branch to GitHub
+  5) Integration  — Pull GitHub branches, merge into $BRANCH_INTEGRATION, test & PR
+  6) Status       — Branch sync, SEED_PENDING count & dev tools
+  7) Init info    — One-time command to add P2.sh to $BRANCH_MAIN
+  0) Exit
+EOF
+    read -rp "Choose 0-7: " choice
+    case "$choice" in
+      1)
+        require_clean_tree; fetch_origin; ensure_origin_main; ensure_p1_merged
+        FILES=(); switch_to_branch "$BRANCH_ABHISHEK"; seed_abhishek
+        project_info; list_seeded_files; guide_abhishek
+        ;;
+      2)
+        require_clean_tree; fetch_origin; ensure_origin_main; ensure_p1_merged
+        FILES=(); switch_to_branch "$BRANCH_HARSHLATA"; seed_harshlata
+        project_info; list_seeded_files; guide_harshlata
+        ;;
+      3)
+        read -rp "Include offline Docker tests? [Y/n]: " docker_ans
+        if [[ "$docker_ans" =~ ^[Nn]$ ]]; then
+          run_phase_tests --skip-docker || true
+        else
+          run_phase_tests || true
+        fi
+        ;;
+      4) submit_branch || true ;;
+      5) integrate || true ;;
+      6) show_status || true ;;
+      7) init_script || true ;;
+      0|q|Q) echo "Bye!"; exit 0 ;;
+      *) warn "Invalid choice: $choice" ;;
+    esac
+  done
+}
+
+require_repo
+
+case "${1:-menu}" in
+  init)      init_script ;;
+  abhishek)  require_clean_tree; fetch_origin; ensure_origin_main; ensure_p1_merged
+             FILES=(); switch_to_branch "$BRANCH_ABHISHEK"; seed_abhishek
+             project_info; list_seeded_files; guide_abhishek ;;
+  harshlata) require_clean_tree; fetch_origin; ensure_origin_main; ensure_p1_merged
+             FILES=(); switch_to_branch "$BRANCH_HARSHLATA"; seed_harshlata
+             project_info; list_seeded_files; guide_harshlata ;;
+  test)      shift; run_phase_tests "$@" ;;
+  submit)    shift; submit_branch "${1:-}" ;;
+  integrate) shift; integrate "${1:-}" ;;
+  status)    show_status ;;
+  menu)      run_menu ;;
+  -h|--help|help)
+    awk 'NR>1 && /^#/{sub(/^# ?/,""); print; next} NR>1{exit}' "$0"
+    ;;
+  *) die "Unknown command '$1'. Run: bash scripts/P2.sh --help" ;;
 esac
