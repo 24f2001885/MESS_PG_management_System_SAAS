@@ -11,6 +11,14 @@ jest.mock('@/api/client', () => ({
   get_health: jest.fn(),
 }));
 
+jest.mock('expo-router', () => ({
+  useRouter: () => ({
+    push: jest.fn(),
+    replace: jest.fn(),
+    back: jest.fn(),
+  }),
+}));
+
 const MOCK_GET_HEALTH = api_client.get_health as jest.MockedFunction<typeof api_client.get_health>;
 
 function render_with_query_client(ui: React.ReactElement) {
