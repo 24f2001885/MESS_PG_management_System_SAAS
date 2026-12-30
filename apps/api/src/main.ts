@@ -1,15 +1,41 @@
 import 'reflect-metadata';
 import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { request_id_middleware } from './common/middleware/request-id.middleware';
 import { load_env, parse_cors_origins } from './config/env.schema';
 
+const MAX_CSV_BYTES = 5 * 1024 * 1024;
+
+function raw_csv_middleware(req: Request, _res: Response, next: NextFunction): void {
+  const content_type = String(req.headers['content-type'] ?? '').toLowerCase();
+  if (
+    req.method === 'PUT' &&
+    (content_type.startsWith('text/csv') || content_type.startsWith('application/csv'))
+  ) {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on('data', (chunk: Buffer) => {
+      total += chunk.length;
+      if (total <= MAX_CSV_BYTES) {
+        chunks.push(chunk);
+      }
+    });
+    req.on('end', () => {
+      req.body = Buffer.concat(chunks);
+      next();
+    });
+    req.on('error', next);
+    return;
+  }
+  next();
+}
+
 export function configure_app(app: INestApplication, cors_origins: string[] = []): void {
-  app.use(express.raw({ type: ['text/csv', 'application/csv'], limit: '5mb' }));
+  app.use(raw_csv_middleware);
   app.use(request_id_middleware);
   app.setGlobalPrefix('api/v1');
   app.useGlobalFilters(new HttpExceptionFilter());
