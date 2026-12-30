@@ -10,6 +10,7 @@
 #   bash scripts/P2.sh abhishek                      # Seed/switch backend API, Prisma, Worker & tests
 #   bash scripts/P2.sh harshlata                     # Seed/switch mobile, platform web admin A09 & tests
 #   bash scripts/P2.sh test [--skip-docker]          # Run phase quality, security & Docker gates
+#   bash scripts/P2.sh fix                           # Auto-fix lint, Prettier, pre-commit, Prisma & shared build
 #   bash scripts/P2.sh submit ["type(scope): msg"]   # Gate, commit & push current branch to GitHub
 #   bash scripts/P2.sh integrate [--push]            # Pull from GitHub, merge into p2, test & PR
 #   bash scripts/P2.sh status                        # Branch sync, SEED_PENDING & dev tools check
@@ -327,6 +328,14 @@ seed_abhishek() {
 "console.log('[DEBUG] spec', '${spec}')" \
 "- Passes offline inside docker-compose.test.yml."
   done
+
+  seed "apps/api/tests/hurl/p2-smoke.hurl" <<'EOF'
+# SEED_PENDING
+# FILE PURPOSE: Hurl API smoke tests for P2 meals, skips, kitchen counts, tickets and notices.
+# PROMPT FOR LLM IMPLEMENTATION:
+#   1. Verify meal-plan creation, menu put, skip before cutoff, kitchen count, ticket lifecycle and notice post.
+#   2. Run against live stack via: hurl --test --variable base_url=http://localhost:4000 apps/api/tests/hurl/p2-smoke.hurl
+EOF
 }
 
 guide_abhishek() {
@@ -337,12 +346,17 @@ ALSO UPDATE (Abhishek):
   - apps/api/src/app.module.ts, apps/api/src/config/env.schema.ts (PUSH_PROVIDER)
   - apps/api/src/common/providers/storage.provider.ts (allow JPG/PNG for ticket attachments)
   - apps/api/src/modules/auth/auth.service.ts (remove user device token on sign-out)
-  - apps/worker/src/main.ts (register P2 outbox processor & IST schedules)
+  - apps/worker/package.json & apps/worker/src/main.ts (register P2 outbox processor & IST schedules)
   - .env.example (PUSH_PROVIDER=fake)
 
 RECOMMENDED ORDER:
   shared p2 schemas -> Prisma schema + 0003 migration -> meals -> kitchen ->
-  tickets & notices -> push provider -> worker outbox & jobs -> tests.
+  tickets & notices -> push provider -> worker outbox & jobs -> tests & hurl smoke.
+
+TOOLS:
+  - Auto-fix lint/format/types: make check-fix
+  - Start local stack + seed:   docker compose --profile web up -d --build
+  - Hurl API smoke test:        hurl --test apps/api/tests/hurl/p2-smoke.hurl
 
 NEXT:
   1) Implement the SEED_PENDING files above on branch p2_abhishek
@@ -453,7 +467,7 @@ EOF
 check_tooling() {
   step "Development tools & SWE integration status"
   local tool status_note
-  for tool in git gh node pnpm docker pre-commit gitleaks hadolint actionlint trivy k6 maestro; do
+  for tool in git gh node pnpm docker pre-commit gitleaks hadolint actionlint trivy hurl k6 maestro; do
     if has_cmd "$tool"; then
       status_note="installed"
       if [[ "$tool" == "gh" ]]; then
@@ -564,7 +578,7 @@ run_phase_tests() {
   fi
 
   if [[ -f package.json ]] && has_cmd pnpm && [[ -d node_modules ]]; then
-    if pnpm lint; then record_gate "pnpm lint" pass; else record_gate "pnpm lint" fail; fi
+    if pnpm eslint . --max-warnings=0; then record_gate "pnpm eslint (all workspaces)" pass; else record_gate "pnpm eslint (all workspaces)" fail; fi
     if [[ -x node_modules/.bin/prettier ]]; then
       if pnpm format:check; then record_gate "prettier format check" pass; else record_gate "prettier format check" fail; fi
     else
@@ -575,8 +589,25 @@ run_phase_tests() {
     else
       record_gate "pnpm typecheck (with shared build + prisma generate)" fail
     fi
+    if [[ -d apps/mobile ]] && ! git grep --untracked -q "SEED_PENDING" -- apps/mobile 2>/dev/null; then
+      if pnpm --filter @messmate/mobile test; then
+        record_gate "Mobile unit tests (@messmate/mobile)" pass
+      else
+        record_gate "Mobile unit tests (@messmate/mobile)" fail
+      fi
+    else
+      record_gate "Mobile unit tests (skipped: SEED_PENDING markers remain in apps/mobile)" skip
+    fi
   else
     record_gate "pnpm lint / prettier / typecheck (skipped: package.json or node_modules missing)" skip
+  fi
+
+  if [[ "$skip_docker" -eq 0 ]] && has_cmd docker; then
+    if ! docker info >/dev/null 2>&1; then
+      mkdir -p /tmp/docker-clean
+      printf '{}\n' > /tmp/docker-clean/config.json
+      export DOCKER_CONFIG=/tmp/docker-clean
+    fi
   fi
 
   if [[ "$skip_docker" -eq 0 ]] && has_cmd docker && [[ -f docker-compose.yml ]]; then
@@ -857,6 +888,34 @@ show_status() {
   fi
 }
 
+# ---------------------------------------------------------------- auto-fix dev tools
+fix_dev_tools() {
+  step "Running dev tools auto-fix (pre-commit, ESLint, Prettier, Prisma, shared build)"
+
+  if has_cmd pre-commit && [[ -f .pre-commit-config.yaml ]]; then
+    info "Running pre-commit auto-fixers..."
+    pre-commit run --all-files || true
+  fi
+
+  if [[ -f package.json ]] && has_cmd pnpm && [[ -d node_modules ]]; then
+    info "Auto-fixing ESLint & Prettier..."
+    pnpm eslint . --fix || true
+    pnpm prettier --write .
+
+    info "Regenerating Prisma client & building @messmate/shared..."
+    pnpm --filter @messmate/api db:generate
+    pnpm --filter @messmate/shared build
+
+    info "Re-checking ESLint, Prettier & TypeScript..."
+    pnpm eslint . --max-warnings=0
+    pnpm prettier --check .
+    pnpm typecheck
+    ok "All dev tool checks and auto-fixes passed."
+  else
+    warn "Skipping pnpm auto-fixes: package.json or node_modules missing (run: pnpm install)."
+  fi
+}
+
 # ---------------------------------------------------------------- menu / CLI
 run_menu() {
   while true; do
@@ -873,9 +932,10 @@ run_menu() {
   5) Integration  — Pull GitHub branches, merge into $BRANCH_INTEGRATION, test & PR
   6) Status       — Branch sync, SEED_PENDING count & dev tools
   7) Init info    — One-time command to add P2.sh to $BRANCH_MAIN
+  8) Fix          — Auto-fix lint, Prettier, pre-commit, Prisma & shared build
   0) Exit
 EOF
-    read -rp "Choose 0-7: " choice
+    read -rp "Choose 0-8: " choice
     case "$choice" in
       1)
         require_clean_tree; fetch_origin; ensure_origin_main; ensure_p1_merged
@@ -899,6 +959,7 @@ EOF
       5) integrate || true ;;
       6) show_status || true ;;
       7) init_script || true ;;
+      8) fix_dev_tools || true ;;
       0|q|Q) echo "Bye!"; exit 0 ;;
       *) warn "Invalid choice: $choice" ;;
     esac
@@ -916,6 +977,7 @@ case "${1:-menu}" in
              FILES=(); switch_to_branch "$BRANCH_HARSHLATA"; seed_harshlata
              project_info; list_seeded_files; guide_harshlata ;;
   test)      shift; run_phase_tests "$@" ;;
+  fix)       fix_dev_tools ;;
   submit)    shift; submit_branch "${1:-}" ;;
   integrate) shift; integrate "${1:-}" ;;
   status)    show_status ;;
