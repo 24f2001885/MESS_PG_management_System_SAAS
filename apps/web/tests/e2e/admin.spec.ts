@@ -1,7 +1,65 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Platform web admin panel', () => {
+  test('gates admin panel behind A01 admin sign-in', async ({ page }) => {
+    await page.route('**/api/v1/users/me', async (route) => {
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: { code: 'UNAUTHORIZED', message: 'Unauthorized', request_id: 'req-1' },
+        }),
+      });
+    });
+
+    await page.route('**/api/v1/auth/password-sessions', async (route) => {
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            access_token: 'tok-1',
+            refresh_token: 'ref-1',
+            user: {
+              id: 'adm-1',
+              phone: '+919000000001',
+              full_name: 'Platform Admin',
+              is_platform_admin: true,
+            },
+          },
+        }),
+      });
+    });
+
+    await page.goto('/admin');
+    await expect(page.getByRole('heading', { name: 'Admin Sign-in' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Admin Control Panel' })).toHaveCount(0);
+
+    await page.getByLabel('Phone number').fill('+919000000001');
+    await page.getByLabel('Password').fill('demo@123');
+    await page.getByRole('button', { name: 'Sign in as Admin' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Admin Control Panel' })).toBeVisible();
+  });
+
   test('filters pending businesses and requires reason before verifying', async ({ page }) => {
+    await page.route('**/api/v1/users/me', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            user: {
+              id: 'adm-1',
+              phone: '+919000000001',
+              full_name: 'Platform Admin',
+              is_platform_admin: true,
+            },
+          },
+        }),
+      });
+    });
+
     await page.route('**/api/v1/admin/businesses*', async (route) => {
       if (route.request().method() === 'GET') {
         await route.fulfill({
@@ -60,6 +118,23 @@ test.describe('Platform web admin panel', () => {
   });
 
   test('renders paginated audit logs table', async ({ page }) => {
+    await page.route('**/api/v1/users/me', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            user: {
+              id: 'adm-1',
+              phone: '+919000000001',
+              full_name: 'Platform Admin',
+              is_platform_admin: true,
+            },
+          },
+        }),
+      });
+    });
+
     await page.route('**/api/v1/admin/audit-logs*', async (route) => {
       await route.fulfill({
         status: 200,

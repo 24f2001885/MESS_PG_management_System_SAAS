@@ -74,6 +74,9 @@ export function read_csrf_token_from_cookie(): string | null {
   const cookies = document.cookie.split(';');
   for (const part of cookies) {
     const trimmed = part.trim();
+    if (trimmed.startsWith('mm_csrf=')) {
+      return decodeURIComponent(trimmed.slice('mm_csrf='.length));
+    }
     if (trimmed.startsWith('csrf_token=')) {
       return decodeURIComponent(trimmed.slice('csrf_token='.length));
     }
@@ -240,5 +243,77 @@ export async function list_admin_audit_logs(params: {
   return admin_request<AdminAuditLogEntry[]>({
     method: 'GET',
     path: `/admin/audit-logs${suffix}`,
+  });
+}
+
+export interface AdminSessionUser {
+  id: string;
+  phone: string;
+  full_name: string | null;
+  is_platform_admin: boolean;
+}
+
+export async function get_admin_session(): Promise<AdminApiResult<AdminSessionUser>> {
+  const res = await admin_request<{ user: AdminSessionUser }>({
+    method: 'GET',
+    path: '/users/me',
+  });
+  if (!res.ok) {
+    return res;
+  }
+  if (!res.data.user?.is_platform_admin) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'FORBIDDEN',
+      message: 'Platform admin access is required.',
+      request_id: null,
+    };
+  }
+  return {
+    ok: true,
+    data: res.data.user,
+    meta: res.meta,
+  };
+}
+
+export async function sign_in_admin(payload: {
+  phone: string;
+  password: string;
+}): Promise<AdminApiResult<AdminSessionUser>> {
+  const res = await admin_request<{ user: AdminSessionUser }>({
+    method: 'POST',
+    path: '/auth/password-sessions',
+    body: {
+      phone: payload.phone,
+      password: payload.password,
+      device_name: 'MessMate Platform Web',
+      cookie_mode: true,
+    },
+  });
+  if (!res.ok) {
+    return res;
+  }
+  if (!res.data.user?.is_platform_admin) {
+    await sign_out_admin();
+    return {
+      ok: false,
+      status: 403,
+      code: 'FORBIDDEN',
+      message: 'Platform admin access is required.',
+      request_id: null,
+    };
+  }
+  return {
+    ok: true,
+    data: res.data.user,
+    meta: res.meta,
+  };
+}
+
+export async function sign_out_admin(): Promise<AdminApiResult<null>> {
+  return admin_request<null>({
+    method: 'DELETE',
+    path: '/auth/sessions/current',
   });
 }
