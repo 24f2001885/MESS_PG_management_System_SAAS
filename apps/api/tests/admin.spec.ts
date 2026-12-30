@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { DEMO_ADMIN_PASSWORD, DEMO_ADMIN_PHONE, seed_demo_admin } from '../src/cli/seed';
 import { create_test_harness, reset_test_state, type TestHarness } from './helpers/test-app';
 
 describe('P1 Platform Admin Verification, Phone Change & Audit Logs', () => {
@@ -89,5 +90,29 @@ describe('P1 Platform Admin Verification, Phone Change & Audit Logs', () => {
     ).find((entry) => entry.action === 'admin.user.phone_change');
     expect(phone_entry).toBeDefined();
     expect(phone_entry!.changes.new_phone).toBe('***7779');
+  });
+
+  it('seeds demo platform admin idempotently and allows password login in non-production', async () => {
+    const first_run = await seed_demo_admin(harness.prisma);
+    const second_run = await seed_demo_admin(harness.prisma);
+    expect(first_run).toBe(true);
+    expect(second_run).toBe(true);
+
+    const login = await request(harness.app.getHttpServer())
+      .post('/api/v1/auth/password-sessions')
+      .send({
+        phone: DEMO_ADMIN_PHONE,
+        password: DEMO_ADMIN_PASSWORD,
+      });
+
+    expect([200, 201]).toContain(login.status);
+    expect(login.body.data.user.is_platform_admin).toBe(true);
+    const access_token = login.body.data.access_token as string;
+    expect(access_token).toBeTruthy();
+
+    await request(harness.app.getHttpServer())
+      .get('/api/v1/admin/businesses')
+      .set('Authorization', `Bearer ${access_token}`)
+      .expect(200);
   });
 });

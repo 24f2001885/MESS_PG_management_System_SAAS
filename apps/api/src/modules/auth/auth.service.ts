@@ -37,7 +37,7 @@ const otp_session_body_schema = z.object({
 
 const password_session_body_schema = z.object({
   phone: phone_schema,
-  password: password_schema,
+  password: z.string().min(1).max(128),
   device_name: z.string().trim().max(100).optional(),
   cookie_mode: z.boolean().optional(),
 });

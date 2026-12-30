@@ -75,7 +75,8 @@ export default [
         {
           selector: 'method',
           filter: {
-            regex: '^(onModuleInit|onModuleDestroy|onApplicationBootstrap|onApplicationShutdown)$',
+            regex:
+              '^(onModuleInit|onModuleDestroy|onApplicationBootstrap|onApplicationShutdown|canActivate)$',
             match: true,
           },
           format: null,

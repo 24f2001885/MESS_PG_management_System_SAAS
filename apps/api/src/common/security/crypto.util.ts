@@ -52,8 +52,8 @@ async function get_eddsa_keys(): Promise<KeyPairCache> {
     throw new Error('JWT_PRIVATE_KEY and JWT_PUBLIC_KEY must be set in production.');
   }
 
-  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-  cached_keys = { private_key: privateKey, public_key: publicKey };
+  const { privateKey: private_key, publicKey: public_key } = generateKeyPairSync('ed25519');
+  cached_keys = { private_key, public_key };
   return cached_keys;
 }
 

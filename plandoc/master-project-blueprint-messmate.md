@@ -15,6 +15,7 @@ messmate/
 │   │   │   ├── main.ts
 │   │   │   ├── app.module.ts
 │   │   │   ├── common/           # guards, decorators, filters, interceptors, idempotency
+│   │   │   ├── cli/              # make-admin.ts, seed.ts (idempotent non-prod demo admin seed)
 │   │   │   ├── config/
 │   │   │   ├── database/         # prisma service, tenant context
 │   │   │   ├── providers/        # otp, email, payment, whatsapp, push, ocr, storage (+ fakes)
