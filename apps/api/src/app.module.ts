@@ -6,7 +6,10 @@ import { AuthModule } from './modules/auth/auth.module';
 import { BusinessesModule } from './modules/businesses/businesses.module';
 import { HealthModule } from './modules/health/health.module';
 import { ImportsModule } from './modules/imports/imports.module';
+import { MealsModule } from './modules/meals/meals.module';
 import { MembersModule } from './modules/members/members.module';
+import { NoticesModule } from './modules/notices/notices.module';
+import { TicketsModule } from './modules/tickets/tickets.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
@@ -33,6 +36,9 @@ import { UsersModule } from './modules/users/users.module';
     BusinessesModule,
     MembersModule,
     ImportsModule,
+    MealsModule,
+    TicketsModule,
+    NoticesModule,
     AdminModule,
   ],
 })

@@ -26,6 +26,7 @@ COPY --chown=1001:1001 apps/api apps/api
 COPY --chown=1001:1001 apps/worker apps/worker
 
 RUN pnpm --filter @messmate/shared build \
-    && pnpm --filter @messmate/api db:generate
+    && pnpm --filter @messmate/api db:generate \
+    && pnpm --filter @messmate/worker build
 
 CMD ["sh", "-c", "pnpm --filter @messmate/api db:validate && pnpm --filter @messmate/api db:migrate && pnpm --filter @messmate/shared test && pnpm --filter @messmate/shared typecheck && pnpm --filter @messmate/api typecheck && pnpm --filter @messmate/worker typecheck && pnpm --filter @messmate/api test:cov"]

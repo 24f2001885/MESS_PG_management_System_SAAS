@@ -338,9 +338,30 @@ export class AuthService {
   }
 
   async revoke_session(session_id: string): Promise<void> {
+    const session = await this.prisma.session.findUnique({
+      where: { id: session_id },
+      select: { id: true, user_id: true },
+    });
+    if (!session) {
+      return;
+    }
+
     await this.prisma.session.updateMany({
       where: { id: session_id, revoked_at: null },
       data: { revoked_at: new Date() },
     });
+
+    const active_count = await this.prisma.session.count({
+      where: {
+        user_id: session.user_id,
+        revoked_at: null,
+        expires_at: { gt: new Date() },
+      },
+    });
+    if (active_count === 0) {
+      await this.prisma.deviceToken.deleteMany({
+        where: { user_id: session.user_id },
+      });
+    }
   }
 }

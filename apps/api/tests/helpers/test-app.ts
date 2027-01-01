@@ -39,7 +39,7 @@ export async function create_test_harness(): Promise<TestHarness> {
 
 export async function reset_test_state(harness: TestHarness): Promise<void> {
   await harness.prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE audit_logs, import_rows, import_jobs, memberships, properties, businesses, consents, device_tokens, sessions, otp_requests, users CASCADE',
+    'TRUNCATE TABLE outbox_events, notifications, notices, ticket_messages, tickets, deliveries, extra_orders, meal_closures, meal_skips, menus, meal_cutoffs, plan_subscriptions, meal_plans, audit_logs, import_rows, import_jobs, memberships, properties, businesses, consents, device_tokens, sessions, otp_requests, users CASCADE',
   );
   const client = await harness.valkey.get_connected_client();
   await client.flushdb();

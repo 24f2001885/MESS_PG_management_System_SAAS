@@ -8,12 +8,13 @@ import { new_uuidv7 } from '../security/crypto.util';
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const ALLOWED_CSV_TYPES = new Set(['text/csv', 'application/csv', 'application/vnd.ms-excel']);
+const ALLOWED_TICKET_IMAGE_TYPES = new Set(['image/jpeg', 'image/png']);
 
 export interface UploadPresignInput {
   business_id: string;
   content_type: string;
   size: number;
-  kind: 'csv_import';
+  kind: 'csv_import' | 'ticket_attachment';
 }
 
 export interface UploadPresignResult {
@@ -34,6 +35,16 @@ function validate_upload_request(input: UploadPresignInput): string {
     });
   }
   const normalized_type = input.content_type.toLowerCase().split(';')[0]?.trim() ?? '';
+  if (input.kind === 'ticket_attachment') {
+    if (!ALLOWED_TICKET_IMAGE_TYPES.has(normalized_type)) {
+      throw new BadRequestException({
+        code: 'INVALID_FILE_TYPE',
+        message: 'Only JPG and PNG images are allowed for ticket attachments.',
+      });
+    }
+    const ext = normalized_type === 'image/png' ? 'png' : 'jpg';
+    return `businesses/${input.business_id}/tickets/${new_uuidv7()}.${ext}`;
+  }
   if (!ALLOWED_CSV_TYPES.has(normalized_type)) {
     throw new BadRequestException({
       code: 'INVALID_FILE_TYPE',

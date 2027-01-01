@@ -26,6 +26,11 @@ model User {
   owned_businesses  Business[]
   memberships       Membership[]
   audit_logs        AuditLog[]
+  deliveries_marked Delivery[]
+  tickets_created   Ticket[]
+  ticket_messages   TicketMessage[]
+  notices_authored  Notice[]
+  notifications     Notification[]
 
   @@map("users")
 }
@@ -104,12 +109,25 @@ model Business {
   created_at          DateTime  @default(now()) @db.Timestamptz(6)
   updated_at          DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
 
-  owner       User         @relation(fields: [owner_id], references: [id])
-  properties  Property[]
-  memberships Membership[]
-  import_jobs ImportJob[]
-  import_rows ImportRow[]
-  audit_logs  AuditLog[]
+  owner              User               @relation(fields: [owner_id], references: [id])
+  properties         Property[]
+  memberships        Membership[]
+  import_jobs        ImportJob[]
+  import_rows        ImportRow[]
+  audit_logs         AuditLog[]
+  meal_plans         MealPlan[]
+  plan_subscriptions PlanSubscription[]
+  meal_cutoffs       MealCutoff[]
+  menus              Menu[]
+  meal_skips         MealSkip[]
+  meal_closures      MealClosure[]
+  extra_orders       ExtraOrder[]
+  deliveries         Delivery[]
+  tickets            Ticket[]
+  ticket_messages    TicketMessage[]
+  notices            Notice[]
+  notifications      Notification[]
+  outbox_events      OutboxEvent[]
 
   @@map("businesses")
 }
@@ -126,8 +144,15 @@ model Property {
   created_at  DateTime                              @default(now()) @db.Timestamptz(6)
   updated_at  DateTime                              @default(now()) @updatedAt @db.Timestamptz(6)
 
-  business    Business     @relation(fields: [business_id], references: [id], onDelete: Cascade)
-  memberships Membership[]
+  business      Business      @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  memberships   Membership[]
+  meal_cutoffs  MealCutoff[]
+  menus         Menu[]
+  meal_skips    MealSkip[]
+  meal_closures MealClosure[]
+  extra_orders  ExtraOrder[]
+  deliveries    Delivery[]
+  notices       Notice[]
 
   @@index([business_id], map: "idx_properties_business_id")
   @@index([city], map: "idx_properties_city")
@@ -148,9 +173,13 @@ model Membership {
   created_at       DateTime  @default(now()) @db.Timestamptz(6)
   updated_at       DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
 
-  business Business  @relation(fields: [business_id], references: [id], onDelete: Cascade)
-  property Property? @relation(fields: [property_id], references: [id], onDelete: Cascade)
-  user     User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  business           Business           @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  property           Property?          @relation(fields: [property_id], references: [id], onDelete: Cascade)
+  user               User               @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  plan_subscriptions PlanSubscription[]
+  meal_skips         MealSkip[]
+  extra_orders       ExtraOrder[]
+  deliveries         Delivery[]
 
   @@index([business_id, status], map: "idx_memberships_business_status")
   @@index([user_id], map: "idx_memberships_user_id")
@@ -209,4 +238,260 @@ model AuditLog {
   @@index([business_id], map: "idx_audit_logs_business_id")
   @@index([created_at(sort: Desc)], map: "idx_audit_logs_created_at")
   @@map("audit_logs")
+}
+
+model MealPlan {
+  id                  String   @id @db.Uuid
+  business_id         String   @db.Uuid
+  name                String   @db.VarChar(100)
+  meal_types          String[]
+  monthly_price_paise Int
+  skip_credit_paise   Int
+  min_skip_days       Int      @default(1) @db.SmallInt
+  extra_price_paise   Int      @default(0)
+  created_at          DateTime @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  business           Business           @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  plan_subscriptions PlanSubscription[]
+
+  @@index([business_id], map: "idx_meal_plans_business_id")
+  @@map("meal_plans")
+}
+
+model PlanSubscription {
+  id                  String    @id @db.Uuid
+  business_id         String    @db.Uuid
+  membership_id       String    @db.Uuid
+  meal_plan_id        String    @db.Uuid
+  starts_on           DateTime  @db.Date
+  ends_on             DateTime? @db.Date
+  meal_types          String[]
+  monthly_price_paise Int
+  skip_credit_paise   Int
+  min_skip_days       Int       @default(1) @db.SmallInt
+  extra_price_paise   Int       @default(0)
+  created_at          DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  business   Business   @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membership_id], references: [id], onDelete: Cascade)
+  meal_plan  MealPlan   @relation(fields: [meal_plan_id], references: [id], onDelete: Restrict)
+
+  @@index([business_id, membership_id], map: "idx_plan_subscriptions_business_membership")
+  @@map("plan_subscriptions")
+}
+
+model MealCutoff {
+  id          String   @id @db.Uuid
+  business_id String   @db.Uuid
+  property_id String   @db.Uuid
+  meal_type   String
+  cutoff_time String   @db.VarChar(5)
+  day_offset  Int      @default(0) @db.SmallInt
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  business Business @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [property_id], references: [id], onDelete: Cascade)
+
+  @@unique([property_id, meal_type])
+  @@index([business_id], map: "idx_meal_cutoffs_business_id")
+  @@map("meal_cutoffs")
+}
+
+model Menu {
+  id          String   @id @db.Uuid
+  business_id String   @db.Uuid
+  property_id String   @db.Uuid
+  menu_date   DateTime @db.Date
+  meal_type   String
+  items       String[] @default([])
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  business Business @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [property_id], references: [id], onDelete: Cascade)
+
+  @@unique([property_id, menu_date, meal_type])
+  @@index([business_id, menu_date], map: "idx_menus_business_date")
+  @@map("menus")
+}
+
+model MealSkip {
+  id            String    @id @db.Uuid
+  business_id   String    @db.Uuid
+  property_id   String    @db.Uuid
+  membership_id String    @db.Uuid
+  meal_date     DateTime  @db.Date
+  meal_type     String
+  cancelled_at  DateTime? @db.Timestamptz(6)
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  business   Business   @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  property   Property   @relation(fields: [property_id], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membership_id], references: [id], onDelete: Cascade)
+
+  @@unique([membership_id, meal_date, meal_type])
+  @@index([business_id, meal_date, meal_type], map: "idx_meal_skips_business_date")
+  @@map("meal_skips")
+}
+
+model MealClosure {
+  id          String   @id @db.Uuid
+  business_id String   @db.Uuid
+  property_id String   @db.Uuid
+  closed_on   DateTime @db.Date
+  meal_type   String
+  reason      String?  @db.VarChar(240)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  business Business @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [property_id], references: [id], onDelete: Cascade)
+
+  @@unique([property_id, closed_on, meal_type])
+  @@index([business_id], map: "idx_meal_closures_business_id")
+  @@map("meal_closures")
+}
+
+model ExtraOrder {
+  id            String    @id @db.Uuid
+  business_id   String    @db.Uuid
+  property_id   String    @db.Uuid
+  membership_id String    @db.Uuid
+  meal_date     DateTime  @db.Date
+  meal_type     String
+  quantity      Int       @db.SmallInt
+  unit_paise    Int
+  cancelled_at  DateTime? @db.Timestamptz(6)
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  business   Business   @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  property   Property   @relation(fields: [property_id], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membership_id], references: [id], onDelete: Cascade)
+
+  @@index([business_id, meal_date, meal_type], map: "idx_extra_orders_business_date")
+  @@map("extra_orders")
+}
+
+model Delivery {
+  id               String    @id @db.Uuid
+  business_id      String    @db.Uuid
+  property_id      String    @db.Uuid
+  membership_id    String    @db.Uuid
+  meal_date        DateTime  @db.Date
+  meal_type        String
+  delivery_address String
+  delivered        Boolean   @default(false)
+  delivered_at     DateTime? @db.Timestamptz(6)
+  delivered_by     String?   @db.Uuid
+  created_at       DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  business          Business   @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  property          Property   @relation(fields: [property_id], references: [id], onDelete: Cascade)
+  membership        Membership @relation(fields: [membership_id], references: [id], onDelete: Cascade)
+  delivered_by_user User?      @relation(fields: [delivered_by], references: [id])
+
+  @@unique([membership_id, meal_date, meal_type])
+  @@index([business_id, meal_date, meal_type], map: "idx_deliveries_business_date")
+  @@map("deliveries")
+}
+
+model Ticket {
+  id               String   @id @db.Uuid
+  business_id      String?  @db.Uuid
+  created_by       String   @db.Uuid
+  category         String
+  subject          String   @db.VarChar(150)
+  status           String   @default("open")
+  is_urgent        Boolean  @default(false)
+  last_activity_at DateTime @default(now()) @db.Timestamptz(6)
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  business        Business?       @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  creator         User            @relation(fields: [created_by], references: [id], onDelete: Cascade)
+  ticket_messages TicketMessage[]
+
+  @@index([business_id, status], map: "idx_tickets_business_status")
+  @@index([created_by], map: "idx_tickets_created_by")
+  @@map("tickets")
+}
+
+model TicketMessage {
+  id          String   @id @db.Uuid
+  ticket_id   String   @db.Uuid
+  business_id String?  @db.Uuid
+  sender_id   String   @db.Uuid
+  body        String
+  s3_key      String?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  ticket   Ticket    @relation(fields: [ticket_id], references: [id], onDelete: Cascade)
+  business Business? @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  sender   User      @relation(fields: [sender_id], references: [id], onDelete: Cascade)
+
+  @@index([ticket_id, created_at], map: "idx_ticket_messages_ticket_id")
+  @@map("ticket_messages")
+}
+
+model Notice {
+  id          String   @id @db.Uuid
+  business_id String   @db.Uuid
+  property_id String   @db.Uuid
+  author_id   String   @db.Uuid
+  title       String   @db.VarChar(150)
+  body        String
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  business Business @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [property_id], references: [id], onDelete: Cascade)
+  author   User     @relation(fields: [author_id], references: [id], onDelete: Cascade)
+
+  @@index([property_id, created_at(sort: Desc)], map: "idx_notices_property_created")
+  @@map("notices")
+}
+
+model Notification {
+  id          String    @id @db.Uuid
+  business_id String?   @db.Uuid
+  user_id     String    @db.Uuid
+  dedupe_key  String    @unique @db.VarChar(200)
+  title       String    @db.VarChar(150)
+  body        String
+  data        Json      @default("{}")
+  sent_at     DateTime? @db.Timestamptz(6)
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  business Business? @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, created_at(sort: Desc)], map: "idx_notifications_user_id")
+  @@map("notifications")
+}
+
+model OutboxEvent {
+  id          String    @id @db.Uuid
+  business_id String?   @db.Uuid
+  event_type  String    @db.VarChar(80)
+  payload     Json
+  status      String    @default("pending")
+  attempts    Int       @default(0) @db.SmallInt
+  next_run_at DateTime  @default(now()) @db.Timestamptz(6)
+  last_error  String?
+  sent_at     DateTime? @db.Timestamptz(6)
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  business Business? @relation(fields: [business_id], references: [id], onDelete: Cascade)
+
+  @@index([status, next_run_at], map: "idx_outbox_pending")
+  @@map("outbox_events")
 }

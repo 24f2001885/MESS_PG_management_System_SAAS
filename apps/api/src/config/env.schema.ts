@@ -13,6 +13,7 @@ const env_schema = z.object({
   OTP_PROVIDER: z.enum(['fake', 'msg91']).default('fake'),
   MSG91_AUTH_KEY: z.string().default(''),
   MSG91_TEMPLATE_ID: z.string().default(''),
+  PUSH_PROVIDER: z.enum(['fake', 'expo']).default('fake'),
   STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'),
   AWS_REGION: z.string().default('ap-south-1'),
   S3_BUCKET: z.string().default('messmate-local'),
@@ -29,6 +30,9 @@ export function load_env(source: NodeJS.ProcessEnv = process.env): AppEnv {
   if (parsed.data.NODE_ENV === 'production') {
     if (parsed.data.OTP_PROVIDER === 'fake') {
       throw new Error('OTP_PROVIDER cannot be "fake" in production.');
+    }
+    if (parsed.data.PUSH_PROVIDER === 'fake') {
+      throw new Error('PUSH_PROVIDER cannot be "fake" in production.');
     }
     if (!parsed.data.JWT_PRIVATE_KEY || !parsed.data.JWT_PUBLIC_KEY) {
       throw new Error('JWT_PRIVATE_KEY and JWT_PUBLIC_KEY are required in production.');
